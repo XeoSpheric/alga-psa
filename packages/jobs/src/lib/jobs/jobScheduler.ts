@@ -4,6 +4,7 @@ import { getPostgresConnection } from '@alga-psa/db';
 import { StorageService } from '@alga-psa/storage/StorageService';
 import { JobService } from '../jobService';
 import { JobStatus } from '../../types/job';
+import { PgBossReadyQueueDispatcher } from './runners/pgBossReadyQueueDispatcher';
 
 export interface JobFilter {
   state?: 'completed' | 'failed' | 'active' | 'expired';
@@ -82,6 +83,7 @@ export class DummyJobScheduler implements IJobScheduler {
 export class JobScheduler implements IJobScheduler {
   private static instance: JobScheduler | null = null;
   private boss: PgBoss;
+  private dispatcher: PgBossReadyQueueDispatcher;
   private handlers: Map<string, (job: Job<Record<string, unknown>>) => Promise<void>> = new Map();
   private createdQueues: Set<string> = new Set(); // Memoize queue creation to avoid repeated calls
   private jobService: JobService;
@@ -89,6 +91,7 @@ export class JobScheduler implements IJobScheduler {
 
   private constructor(boss: PgBoss, jobService: JobService, storageService: StorageService) {
     this.boss = boss;
+    this.dispatcher = new PgBossReadyQueueDispatcher(boss);
     this.jobService = jobService;
     this.storageService = storageService;
   }
@@ -182,7 +185,7 @@ export class JobScheduler implements IJobScheduler {
     this.handlers.set(jobName, async (job: Job<Record<string, unknown>>) => {
       await handler(job as Job<T>);
     });
-    void this.boss.work<T>(jobName, async (jobs) => {
+    void this.dispatcher.work<T>(jobName, {}, async (jobs) => {
       const handler = this.handlers.get(jobName);
       if (handler) {
         // Process each job in the array

@@ -19,6 +19,7 @@ import type {
   UnifiedInboundEmailQueueJobV2,
 } from '../../interfaces/inbound-email.interfaces';
 import { recordQueueJobOutcome } from './inboundEmailMetrics';
+import { waitForQueueItem } from './waitForQueueItem';
 
 const DEFAULT_V2_READY_KEY = 'email:inbound:unified:v2:ready';
 const DEFAULT_V2_PROCESSING_KEY = 'email:inbound:unified:v2:processing';
@@ -509,8 +510,13 @@ export async function claimInboundEmailDurableJob(params: {
     }
 
     if ((envelope as any).status === 'empty') {
-      if (Date.now() >= deadline) return null;
-      await sleep(CLAIM_POLL_INTERVAL_MS);
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) return null;
+      // A delayed job reaches the ready list only when a consumer pumps it, so
+      // never wait past the next due time.
+      const [nextDelayed] = await client.zRangeWithScores(cfg.delayedKey, 0, 0);
+      const untilNextDueMs = nextDelayed ? Math.max(1, nextDelayed.score - Date.now()) : remainingMs;
+      await waitForQueueItem(client, cfg.readyQueueKey, Math.min(remainingMs, untilNextDueMs));
       continue;
     }
 

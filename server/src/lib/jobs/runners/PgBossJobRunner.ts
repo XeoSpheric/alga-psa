@@ -15,6 +15,7 @@ import {
   PgBossConfig,
 } from '../interfaces';
 import { createTenantKnex, runWithTenant } from '../../db';
+import { PgBossReadyQueueDispatcher } from '@alga-psa/jobs/runners/pgBossReadyQueueDispatcher';
 
 /**
  * PG Boss implementation of the IJobRunner interface
@@ -41,6 +42,7 @@ function expiryFor(handler: JobHandlerConfig<any> | undefined): { expireInSecond
 export class PgBossJobRunner implements IJobRunner {
   private static instance: PgBossJobRunner | null = null;
   private boss: PgBoss;
+  private dispatcher: PgBossReadyQueueDispatcher;
   private jobService: JobService;
   private storageService: StorageService;
   private handlers: Map<string, JobHandlerConfig<any>> = new Map();
@@ -53,6 +55,7 @@ export class PgBossJobRunner implements IJobRunner {
     storageService: StorageService
   ) {
     this.boss = boss;
+    this.dispatcher = new PgBossReadyQueueDispatcher(boss);
     this.jobService = jobService;
     this.storageService = storageService;
   }
@@ -163,7 +166,7 @@ export class PgBossJobRunner implements IJobRunner {
   private async registerWorker<T extends BaseJobData>(config: JobHandlerConfig<T>): Promise<void> {
     // Register with PG Boss
     // Note: expireInSeconds is set per job when sending, not in work options
-    await this.boss.work<T>(
+    await this.dispatcher.work<T>(
       config.name,
       {},
       async (jobs: Job<T>[]) => {
@@ -525,6 +528,7 @@ export class PgBossJobRunner implements IJobRunner {
     await this.boss.unschedule(scheduleId);
     try {
       // Stop this process's worker first so it does not poll a deleted queue.
+      this.dispatcher.forget(scheduleId);
       await this.boss.offWork(scheduleId);
       await this.boss.deleteQueue(scheduleId);
     } catch (error) {
@@ -680,6 +684,7 @@ export class PgBossJobRunner implements IJobRunner {
     }
 
     try {
+      this.dispatcher.stop();
       await this.boss.stop({ graceful: true });
       this.workerRegistrations.clear();
       this.isRunning = false;

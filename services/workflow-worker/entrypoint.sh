@@ -95,7 +95,12 @@ start_workflow_worker() {
         cd /app/services/workflow-worker && npm run dev
     else
         log "Starting workflow worker in PRODUCTION mode..."
-        cd /app/services/workflow-worker && npm run start
+        cd /app/services/workflow-worker || return 1
+        if [ "${ALGA_DIRECT_NODE_START:-false}" = "true" ] && [ "${DEBUG_HANG_ON_FAILURE:-false}" != "true" ]; then
+            export PATH="/app/services/workflow-worker/node_modules/.bin:/app/node_modules/.bin:$PATH"
+            exec node .
+        fi
+        npm run start
     fi
 }
 

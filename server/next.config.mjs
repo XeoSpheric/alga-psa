@@ -607,6 +607,8 @@ const nextConfig = {
     // caches the upstream package builds; development keeps its filesystem cache.
     if (!dev) {
       config.cache = false;
+      // Bound outstanding module transforms when compiling on one core.
+      if (process.env.ALGA_SELF_HOST_BUILD === '1' && buildCpus === 1) config.parallelism = 4;
     } else {
       // Preserve Next's cache version and maxMemoryGenerations: 0, since Next
       // manages development's in-memory cache itself.

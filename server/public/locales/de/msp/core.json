@@ -158,6 +158,7 @@
       "language": "Sprache",
       "appearance": "Erscheinungsbild",
       "clientPortal": "Kundenportal",
+      "mcp": "MCP",
       "license": "Lizenz",
       "ticketing": "Ticketverwaltung",
       "sla": "SLA",

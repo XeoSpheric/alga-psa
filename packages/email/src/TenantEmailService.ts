@@ -128,10 +128,17 @@ export class TenantEmailService extends BaseEmailService {
     db: Knex, settings: TenantEmailSettings, message: EmailMessage, userId?: string,
   ): Promise<
     | { status: 'sent'; rfcMessageId?: string; providerId: string; providerMessageId?: string }
-    | { status: 'failed'; code: 'tenant_suspended' | 'rate_limited' | 'transport_unavailable' | 'transport_rejected' }
+    | { status: 'failed'; code: 'tenant_suspended' | 'recipient_blocked' | 'recipient_check_failed' | 'rate_limited' | 'transport_unavailable' | 'transport_rejected' }
     | { status: 'unknown' }
   > {
     if (await isTenantSuspended(db, this.tenantId)) return { status: 'failed', code: 'tenant_suspended' };
+    // The reviewed envelope is immutable. Refuse the send instead of silently changing its recipients.
+    const check = await checkOutboundRecipients(db, this.tenantId, message);
+    if (check.allowed === false && check.result.metadata.errorCode === 'RECIPIENT_CHECK_FAILED') {
+      return { status: 'failed', code: 'recipient_check_failed' };
+    }
+    if (!check.allowed || check.blocked.length) return { status: 'failed', code: 'recipient_blocked' };
+
     if (!(await TenantEmailService.checkEmailRateLimit(this.tenantId, userId)).allowed) {
       return { status: 'failed', code: 'rate_limited' };
     }

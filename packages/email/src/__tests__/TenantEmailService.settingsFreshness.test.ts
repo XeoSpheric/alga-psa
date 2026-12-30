@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getConnection } from '@alga-psa/db';
 import { EmailProviderError } from '@alga-psa/types';
 import { connectionFingerprint, verifyProviderSecretFingerprint } from '@alga-psa/core/providerConnectionIdentity';
 
@@ -191,6 +192,10 @@ vi.mock('../providers/EmailProviderManager', () => ({
     async getAvailableProviders() {
       return this.provider ? [this.provider] : [];
     }
+
+    async sendEmail(message: Record<string, any>) {
+      return this.provider!.sendEmail(message);
+    }
   },
 }));
 
@@ -252,6 +257,28 @@ describe('TenantEmailService settings freshness', () => {
     runtime.smtpTransports = 0;
     process.env.EMAIL_FROM = 'system@example.test';
     await TenantEmailService.invalidateTenantSettings('tenant-settings-freshness');
+  });
+
+  it.each(['to', 'cc'] as const)('refuses a reviewed message if its %s recipient was blocked after review', async (field) => {
+    const tenantId = 'tenant-settings-freshness';
+    const db = await getConnection(tenantId);
+    const settings = await TenantEmailService.getTenantEmailSettings(tenantId, db);
+    const service = TenantEmailService.getInstance(tenantId);
+    const message = {
+      from: { email: 'tickets@example.test' },
+      to: [{ email: 'client@example.test' }],
+      cc: [{ email: 'staff@example.test' }],
+      subject: 'Ticket update',
+    };
+    runtime.blocked.add(message[field][0].email);
+    expect(await service.sendPreparedEmailOnce(db, settings!, message)).toEqual({
+      status: 'failed', code: 'recipient_blocked',
+    });
+    expect(runtime.initializedSettings).toHaveLength(0);
+    runtime.blocked.clear();
+    expect(await service.sendPreparedEmailOnce(db, settings!, message)).toMatchObject({ status: 'sent' });
+    expect(runtime.sent).toHaveLength(1);
+    expect(runtime.sent[0].message).toEqual({ ...message, singleAttempt: true });
   });
 
   it('checks current blocks on retries before provider setup and never promotes a blind copy', async () => {

@@ -166,17 +166,20 @@ describe('tenant table manifest golden order', () => {
     expect(tenantDeletionOrder(TENANT_TABLE_MANIFEST)).toEqual(literal);
   });
 
-  it('deletes reviewed email send operations before their channels', () => {
+  it('deletes outbound routes, operations and channels in dependency order', () => {
     const order = tenantDeletionOrder(TENANT_TABLE_MANIFEST);
     const operations = order.indexOf('email_conversation_send_operations');
+    const routes = order.indexOf('email_conversation_outbound_routes');
+    expect(routes).toBeGreaterThanOrEqual(0);
+    expect(routes).toBeLessThan(operations);
     expect(operations).toBeGreaterThanOrEqual(0);
     expect(order.indexOf('email_conversation_channels')).toBeGreaterThan(operations);
   });
 
-  it('has 745 unique ordered names, including dashboard views, blocked email recipients, tenant exports, contact group memberships, invoice evidence snapshots & segments, comment time entry links, report schedules, assignment-scoped recurring-unit revisions, multi-segment recurring-unit adjustments, marketplace workflow occurrences, marketplace renewal window rules, marketplace quantity applications, marketplace reconciliation issues & history, marketplace contract bindings, marketplace pricing publication/review issues, pricing policies, pool allocation, coverage/temporal state, ingestion runtime, catalog mapping & evidence core, catalog price books, call ticket claims, pending Zoom Phone media, board notification rule escalations, KB article client restrictions, the acceptance engine tables, asset checkout settings, the AlgaPay persistence tables, the close-delivery ledger, saved source connections, conversation file tables, tenant payment terms, task description image tables, Entra contact link transitions, Entra legacy co-managed seat reviews, Entra transition pending effects, the Salesbuildr connection and its inbound records, invoice copy recipients and named ticket conversations', () => {
+  it('has 746 unique ordered names, including dashboard views, blocked email recipients, tenant exports, contact group memberships, invoice evidence snapshots & segments, comment time entry links, report schedules, assignment-scoped recurring-unit revisions, multi-segment recurring-unit adjustments, marketplace workflow occurrences, marketplace renewal window rules, marketplace quantity applications, marketplace reconciliation issues & history, marketplace contract bindings, marketplace pricing publication/review issues, pricing policies, pool allocation, coverage/temporal state, ingestion runtime, catalog mapping & evidence core, catalog price books, call ticket claims, pending Zoom Phone media, board notification rule escalations, KB article client restrictions, the acceptance engine tables, asset checkout settings, the AlgaPay persistence tables, the close-delivery ledger, saved source connections, conversation file tables, tenant payment terms, task description image tables, Entra contact link transitions, Entra legacy co-managed seat reviews, Entra transition pending effects, the Salesbuildr connection and its inbound records, invoice copy recipients and named ticket conversations', () => {
     const order = tenantDeletionOrder(TENANT_TABLE_MANIFEST);
-    expect(order).toHaveLength(745);
-    expect(new Set(order).size).toBe(745);
+    expect(order).toHaveLength(746);
+    expect(new Set(order).size).toBe(746);
     expect(order).toContain('dashboard_views');
     expect(order.indexOf('dashboard_views')).toBeLessThan(order.indexOf('users'));
     expect(order).toContain('email_blocked_recipients');

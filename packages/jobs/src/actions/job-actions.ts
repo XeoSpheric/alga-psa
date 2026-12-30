@@ -54,6 +54,31 @@ const monitoringJobs = (conn: Knex | Knex.Transaction, tenant: string) =>
       LEGACY_MAINTENANCE_TRACKER_RETIREMENT_REASON,
     ]);
 
+export type JobActivity = Pick<JobMetrics, 'active' | 'queued' | 'failedLast24h'>;
+
+// The shell refreshes every 15s. Keep the full history aggregation on the Jobs page.
+export const getJobActivityAction = withAuth(async (_user, { tenant }): Promise<JobActivity> => {
+  const { knex } = await createTenantKnex();
+  const result = await monitoringJobs(knex, tenant)
+    .where(function () {
+      this.whereIn('status', [JobStatus.Active, JobStatus.Queued])
+        .orWhere(function () {
+          this.where('status', JobStatus.Failed).whereRaw("updated_at >= NOW() - INTERVAL '24 hours'");
+        });
+    })
+    .select(
+      knex.raw('COUNT(*) FILTER (WHERE status = ?) AS active', [JobStatus.Active]),
+      knex.raw('COUNT(*) FILTER (WHERE status = ?) AS queued', [JobStatus.Queued]),
+      knex.raw('COUNT(*) FILTER (WHERE status = ?) AS failed_last_24h', [JobStatus.Failed]),
+    )
+    .first();
+  return {
+    active: Number(result?.active ?? 0),
+    queued: Number(result?.queued ?? 0),
+    failedLast24h: Number(result?.failed_last_24h ?? 0),
+  };
+});
+
 export const getQueueMetricsAction = withAuth(async (user, { tenant }): Promise<JobMetrics> => {
   const { knex } = await createTenantKnex();
 

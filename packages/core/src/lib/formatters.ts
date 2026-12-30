@@ -9,8 +9,10 @@ export function supportedCurrencyCodes(): string[] {
   return intl.supportedValuesOf?.('currency') ?? [...CURRENCY_OPTIONS.map(option => option.value), 'BHD'];
 }
 
+let currencyCodes: Set<string> | undefined;
+
 export function isSupportedCurrency(code: string): boolean {
-  return supportedCurrencyCodes().includes(code);
+  return (currencyCodes ??= new Set(supportedCurrencyCodes())).has(code);
 }
 
 export type MoneyInputErrorCode = 'currency' | 'negative' | 'precision' | 'invalid' | 'overflow';
@@ -26,8 +28,27 @@ function moneyLocale(locale: string): string {
   return locale === 'xx' || locale === 'yy' ? 'en' : locale;
 }
 
+// Intl constructors allocate native ICU data. Keep the per-process/browser cache
+// bounded even when a long-lived worker serves many tenants and currencies.
+const fractionDigitsByCurrency = new Map<string, number>();
+const numberFormats = new Map<string, Intl.NumberFormat>();
+
+function numberFormatter(locale: string | undefined, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = JSON.stringify([locale, options]);
+  const cached = numberFormats.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.NumberFormat(locale, options);
+  if (numberFormats.size >= 128) numberFormats.clear();
+  numberFormats.set(key, formatter);
+  return formatter;
+}
+
+export function formatLocalizedNumber(value: number, locale: string, options?: Intl.NumberFormatOptions): string {
+  return numberFormatter(locale, options).format(value);
+}
+
 function decimalSeparator(locale: string): string {
-  return new Intl.NumberFormat(moneyLocale(locale)).formatToParts(1.1)
+  return numberFormatter(moneyLocale(locale)).formatToParts(1.1)
     .find(part => part.type === 'decimal')?.value ?? '.';
 }
 
@@ -75,7 +96,7 @@ export function formatExactCurrencyFromMinorUnits(value: number | string, curren
   const minor = exactMinorUnits(value);
   const scale = 10n ** BigInt(digits);
   const fraction = (minor % scale).toString().padStart(digits, '0');
-  return new Intl.NumberFormat(moneyLocale(locale), {
+  return numberFormatter(moneyLocale(locale), {
     style: 'currency', currency, currencyDisplay: 'code',
     minimumFractionDigits: digits, maximumFractionDigits: digits,
   }).formatToParts(minor / scale).map(part => part.type === 'fraction' ? fraction : part.value).join('');
@@ -94,7 +115,7 @@ export function displayCurrencySymbol(code: string, locale: string = 'en-US'): s
   const listed = listedCurrencySymbol(code);
   if (listed) return listed;
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency: code })
+    return numberFormatter(locale, { style: 'currency', currency: code })
       .formatToParts(0).find(part => part.type === 'currency')?.value ?? code;
   } catch {
     return code;
@@ -126,7 +147,7 @@ export function formatCurrencyWithSymbol(
   currency: string,
   options?: Intl.NumberFormatOptions,
 ): string {
-  const parts = new Intl.NumberFormat(locale, { style: 'currency', currency, ...options }).formatToParts(value);
+  const parts = numberFormatter(locale, { style: 'currency', currency, ...options }).formatToParts(value);
   const wantsIsoWording = options?.currencyDisplay === 'code' || options?.currencyDisplay === 'name';
   return wantsIsoWording ? parts.map(part => part.value).join('') : joinWithDisplaySymbol(parts, currency);
 }
@@ -154,8 +175,7 @@ export function formatCurrencyFromMinorUnits(
   locale: string = 'en-US',
   currency: string = 'USD'
 ): string {
-  const resolved = new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions();
-  const fractionDigits = resolved.maximumFractionDigits ?? 2;
+  const fractionDigits = currencyFractionDigits(currency, locale);
   const value = minorUnits / Math.pow(10, fractionDigits);
   return formatCurrencyWithSymbol(value, locale, currency, {
     minimumFractionDigits: fractionDigits,
@@ -168,8 +188,13 @@ export function formatCurrencyFromMinorUnits(
  * derived from `Intl.NumberFormat` so it stays correct without a hand-kept table.
  */
 export function currencyFractionDigits(currency: string = 'USD', locale: string = 'en-US'): number {
-  const resolved = new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions();
-  return resolved.maximumFractionDigits ?? 2;
+  const key = locale + ':' + currency;
+  const cached = fractionDigitsByCurrency.get(key);
+  if (cached !== undefined) return cached;
+  const digits = numberFormatter(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  if (fractionDigitsByCurrency.size >= 128) fractionDigitsByCurrency.clear();
+  fractionDigitsByCurrency.set(key, digits);
+  return digits;
 }
 
 /**
@@ -206,7 +231,7 @@ export function minorUnitsToPlainDecimalText(value: number, locale: string = 'en
 
 /** Plain export rate text preserving fractional minor units up to the target's price precision. */
 export function minorUnitsToUnitPriceText(value: number, currency: string, maxFractionDigits: number): string {
-  return new Intl.NumberFormat('en-US', {
+  return numberFormatter('en-US', {
     useGrouping: false,
     minimumFractionDigits: Math.min(currencyFractionDigits(currency), maxFractionDigits),
     maximumFractionDigits: maxFractionDigits,

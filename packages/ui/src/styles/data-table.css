@@ -1,0 +1,39 @@
+/* Sent once per table stylesheet, instead of repeating the descendant
+   selectors in every server-rendered cell and hydrated DOM attribute. */
+.alga-table-content {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.alga-table-content .break-all,
+.alga-table-content a {
+  word-break: normal !important;
+}
+
+.alga-table-content .break-all,
+.alga-table-content .break-words,
+.alga-table-content a {
+  overflow-wrap: normal !important;
+}
+
+.alga-table-content .flex-wrap {
+  flex-wrap: nowrap !important;
+}
+
+.alga-table-content a,
+.alga-table-content button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
+}
+
+.alga-table-content a {
+  display: block;
+  color: rgb(var(--color-text-800)) !important;
+}
+
+.alga-table-content a:hover {
+  color: rgb(var(--color-primary-700)) !important;
+}

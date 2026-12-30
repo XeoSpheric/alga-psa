@@ -8,7 +8,7 @@ function Skeleton({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('animate-pulse rounded-md skeleton-fill', className)}
+      className={cn('rounded-md skeleton-fill', className)}
       {...props}
     />
   );

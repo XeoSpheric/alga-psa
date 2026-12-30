@@ -19,7 +19,7 @@ import {
 import { formatCalendarDateValue, formatDateValue } from './formatDateValue';
 import { useDateFormat } from '../dateFormat/useDateFormat';
 import { interpolateFallback } from './interpolateFallback';
-import { formatCurrencyWithSymbol } from '@alga-psa/core/formatters';
+import { formatCurrencyWithSymbol, formatLocalizedNumber } from '@alga-psa/core/formatters';
 
 /**
  * Initialize i18next on the client side.
@@ -620,7 +620,7 @@ export function useFormatters() {
     },
 
     formatNumber: (value: number, options?: Intl.NumberFormatOptions) => {
-      return new Intl.NumberFormat(locale, options).format(value);
+      return formatLocalizedNumber(value, locale, options);
     },
 
     // Shows the product's own symbol ("ZAR (R)" → "R"), not Intl's ISO wording,

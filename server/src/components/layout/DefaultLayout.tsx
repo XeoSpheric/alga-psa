@@ -120,16 +120,6 @@ export default function DefaultLayout({
   // Sidebar collapsed state
   const [sidebarCollapsed, setSidebarCollapsedState] = useState<boolean>(initialSidebarCollapsed);
 
-  const [disableTransition, setDisableTransition] = useState(true);
-
-  // Enable transitions after initial render
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      setDisableTransition(false);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
   const setSidebarCollapsed = (value: boolean | ((prev: boolean) => boolean)) => {
     setSidebarCollapsedState(prev => {
       const newValue = typeof value === 'function' ? value(prev) : value;
@@ -458,7 +448,6 @@ export default function DefaultLayout({
           directoryShell={directoryShell}
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
-          disableTransition={disableTransition}
           mode={sidebarMode}
           onBackToMain={handleBackToMain}
           onMenuItemClick={handleMenuItemClick}

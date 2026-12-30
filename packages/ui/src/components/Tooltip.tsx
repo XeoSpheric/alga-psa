@@ -5,6 +5,8 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cn } from '../lib/utils';
 import { AutomationProps } from '../ui-reflection/types';
 
+export const tooltipSurface = "z-[9999] overflow-hidden rounded-md px-2.5 py-1.5 text-xs font-medium text-[rgb(var(--color-text-50))] bg-[rgb(var(--color-text-800))] dark:bg-[rgb(var(--color-border-100))] dark:text-[rgb(var(--color-text-900))] dark:border dark:border-[rgb(var(--color-border-300))] shadow-sm";
+
 interface TooltipProps extends AutomationProps { // Include AutomationProps here
   content: React.ReactNode;
   children: React.ReactNode;
@@ -45,8 +47,8 @@ export const Tooltip = ({ // Removed AutomationProps from here as it's in the in
             side={side}
             align={align}
             className={cn(
-              "z-[9999] overflow-hidden rounded-md px-2.5 py-1.5 text-xs font-medium text-[rgb(var(--color-text-50))] bg-[rgb(var(--color-text-800))] dark:bg-[rgb(var(--color-border-100))] dark:text-[rgb(var(--color-text-900))] dark:border dark:border-[rgb(var(--color-border-300))] shadow-md",
-              "animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+              tooltipSurface,
+              "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-100",
               className // Allow overriding/extending styles
             )}
             {...props} // Spread any remaining props, potentially for data attributes

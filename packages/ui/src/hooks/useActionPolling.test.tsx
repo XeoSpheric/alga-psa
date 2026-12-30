@@ -89,4 +89,35 @@ describe('useActionPolling', () => {
 
     expect(action).not.toHaveBeenCalled();
   });
+
+  it('pauses hidden tabs and catches up once without overlapping the next poll', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const action = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = renderHook(() => useActionPolling(action, { intervalMs: 1000, pauseWhenHidden: true }));
+    const change = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(action).not.toHaveBeenCalled();
+    change(false);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(action).toHaveBeenCalledTimes(1);
+    change(true);
+    await vi.advanceTimersByTimeAsync(100);
+    change(false);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(action).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(action).toHaveBeenCalledTimes(2);
+    change(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    change(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(action).toHaveBeenCalledTimes(3);
+    unmount();
+    change(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(action).toHaveBeenCalledTimes(3);
+  });
 });

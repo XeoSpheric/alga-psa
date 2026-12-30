@@ -171,7 +171,7 @@ vi.mock('@alga-psa/licensing/actions/license-actions', () => ({
 }));
 
 vi.mock('@alga-psa/jobs/actions/job-actions', () => ({
-  getQueueMetricsAction: vi.fn().mockResolvedValue({
+  getJobActivityAction: vi.fn().mockResolvedValue({
     active: 3,
     queued: 5,
     failed: 1,

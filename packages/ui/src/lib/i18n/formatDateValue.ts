@@ -103,6 +103,21 @@ function applyCountryOrder(
   return `${head}${reordered}${tail}`;
 }
 
+// A calendar date always has an explicit UTC zone. Never pin the host's
+// implicit zone in a long-lived page when the viewer changes time zones.
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  if (!options.timeZone) return new Intl.DateTimeFormat(locale, options);
+  const key = JSON.stringify([locale, options]);
+  const cached = dateFormats.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat(locale, options);
+  if (dateFormats.size >= 64) dateFormats.clear();
+  dateFormats.set(key, formatter);
+  return formatter;
+}
+
 function formatWithCountry(
   date: Date,
   locale: string,
@@ -112,7 +127,7 @@ function formatWithCountry(
   const resolved = withCountryClock(options, dateFormat);
 
   try {
-    const formatter = new Intl.DateTimeFormat(locale, resolved);
+    const formatter = dateFormatter(locale, resolved);
     return applyCountryOrder(formatter.formatToParts(date), dateFormat);
   } catch {
     // An option combination Intl rejects (or a locale it cannot build) must not

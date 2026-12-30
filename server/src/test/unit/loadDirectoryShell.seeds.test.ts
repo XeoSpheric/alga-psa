@@ -25,7 +25,7 @@ vi.mock('@alga-psa/core/features', () => ({ get isEnterprise() { return mocks.en
 vi.mock('@alga-psa/integrations/actions/integrations/telephonyActions', () => ({ getTelephonyCallLinkState: mocks.callLink }));
 vi.mock('@/lib/actions/licenseManagementActions', () => ({ getLicenseStatus: mocks.license }));
 vi.mock('@alga-psa/scheduling/actions', () => ({ getMyStopwatch: vi.fn(async () => null) }));
-vi.mock('@alga-psa/jobs/actions/job-actions', () => ({ getQueueMetricsAction: vi.fn(async () => null) }));
+vi.mock('@alga-psa/jobs/actions/job-actions', () => ({ getJobActivityAction: vi.fn(async () => null) }));
 vi.mock('@enterprise/lib/actions/coManagedPurchaseDiscoveryActions', () => ({ getCoManagedPurchaseDiscoveryAction: vi.fn(async () => false) }));
 vi.mock('@enterprise/lib/platformNotifications/actions', () => ({ getActivePlatformNotifications: mocks.notices }));
 vi.mock('@alga-psa/integrations/actions', () => ({ getIntegrationHealthAlerts: vi.fn(async () => []) }));

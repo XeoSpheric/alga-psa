@@ -286,6 +286,23 @@ describe('TicketingDashboard startup lookups', () => {
     expect(lookups.checkTagPermissions).not.toHaveBeenCalled();
   });
 
+  it('uses streamed board data without refetching it or the tenant tag history', async () => {
+    renderDashboard(true, {
+      initialAllTags: undefined,
+      initialFilterLocations: undefined,
+      filterOptions: Promise.resolve({ locations: [], groups: [] }),
+      initialBoardStats: undefined,
+      initialBoardIdentities: undefined,
+      boardSummary: Promise.resolve({ stats: BOARD_STATS, identities: BOARD_IDENTITIES }),
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(lookups.getAllTags).not.toHaveBeenCalled();
+    expect(lookups.listTicketFilterLocations).not.toHaveBeenCalled();
+    expect(lookups.listTicketFilterContactGroups).not.toHaveBeenCalled();
+    expect(lookups.getBoardListStats).not.toHaveBeenCalled();
+    expect(lookups.getBoardIdentities).not.toHaveBeenCalled();
+  });
+
   it('still fetches each of them when the page supplies nothing', async () => {
     renderDashboard(false);
 

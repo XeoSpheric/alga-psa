@@ -1,5 +1,7 @@
 # Small-host deployment and measurements
 
+See [ticket web performance](ticket-web-performance.md) for the follow-up Next.js benchmarks and builder cache settings.
+
 Use a separate Linux amd64 builder with enough RAM for the production Next.js build. The 1 vCPU / 4 GiB target is a **runtime evaluation target**. Budget for PostgreSQL, Redis, the worker processes, file processing and the OS as well as the web server. A full-stack load test on a staging copy of the tenant is still required before a move.
 
 ## Build and stage a release

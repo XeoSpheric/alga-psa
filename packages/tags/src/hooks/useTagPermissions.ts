@@ -7,7 +7,8 @@ import { useTags } from '../context/TagContext';
  * This prevents individual TagManager components from making duplicate permission requests
  */
 export const useTagPermissions = (entityTypes: TaggedEntityType[]) => {
-  const { getPermissions } = useTags();
+  // Permission checks do not require a tenant-wide mapping fetch.
+  const { getPermissions } = useTags(false);
   const hasInitialized = useRef(false);
 
   useEffect(() => {

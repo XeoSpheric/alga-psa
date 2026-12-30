@@ -2,10 +2,14 @@
 
 import React, { useCallback } from 'react';
 import TicketingDashboardContainer from '@alga-psa/tickets/components/TicketingDashboardContainer';
-import ClientQuickView from '@alga-psa/clients/components/clients/ClientQuickView';
-import ContactDetailsView from '@alga-psa/clients/components/contacts/ContactDetailsView';
-import type { IClient, IContact } from '@alga-psa/types';
+import dynamic from 'next/dynamic';
 import { MspClientQuickViewProvider } from '../clients/MspClientQuickViewProvider';
+import type { IClient, IContact } from '@alga-psa/types';
+// Drawer-only components pull in contact and client editors. Keep them out
+// of the initial ticket list until a technician opens a drawer.
+const ClientQuickView = dynamic(() => import('@alga-psa/clients/components/clients/ClientQuickView'));
+const ContactDetailsView = dynamic(() => import('@alga-psa/clients/components/contacts/ContactDetailsView'));
+
 
 type MspTicketsPageClientProps = Omit<
   React.ComponentProps<typeof TicketingDashboardContainer>,

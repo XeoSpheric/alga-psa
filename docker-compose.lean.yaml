@@ -12,6 +12,7 @@ services:
       DB_POOL_MAX: "${ALGA_SERVER_POOL_MAX:-6}"
       NODE_OPTIONS: "${ALGA_SERVER_NODE_OPTIONS:---max-old-space-size=1280}"
       ALGA_SHARED_JOB_POLLING: "true"
+      ALGA_TICKET_REFERENCE_CACHE: "${ALGA_TICKET_REFERENCE_CACHE:-true}"
       ALGA_BLOCKING_EMAIL_QUEUE: "true"
   setup:
     image: *app-image

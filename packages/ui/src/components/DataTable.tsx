@@ -316,16 +316,18 @@ interface ReflectedTableCellProps {
   content: string;
   children: React.ReactNode;
   className?: string;
-  style?: React.CSSProperties;
+  width: number;
 }
 
-const ReflectedTableCell = ({ 
+// Pass primitive content and width directly so a parent update can skip static
+// cells. A custom renderer returning a fresh element still gets its latest props.
+const ReflectedTableCell = React.memo(function ReflectedTableCell({
   id, 
   content, 
   children, 
   className, 
-  style 
-}: ReflectedTableCellProps) => {
+  width
+}: ReflectedTableCellProps) {
   // Register the cell with UI reflection system
   const updateCellMetadata = useRegisterChild<TextComponent>({
     id: id || '__skip_registration_cell',
@@ -345,15 +347,15 @@ const ReflectedTableCell = ({
   return (
     <td
       className={className}
-      style={style}
+      style={{ width }}
       data-automation-id={id}
     >
       <OverflowTooltip text={tooltipText} className="alga-table-content">
-        {children}
+        <div className="min-w-0">{children}</div>
       </OverflowTooltip>
     </td>
   );
-};
+});
 
 export interface ExtendedDataTableProps<T extends object> extends DataTableProps<T> {
   /** Unique identifier for UI reflection system */
@@ -1133,11 +1135,9 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
                           id={cellId}
                           content={cellContent}
                           className={`h-8 max-w-0 overflow-hidden border-r border-[rgb(var(--color-border-200)/0.7)] px-3 py-1.5 text-[13px] leading-4 text-[rgb(var(--color-text-700))] align-middle first:pl-4 last:border-r-0 last:pr-4 ${columnDef?.cellClassName ?? ''}`}
-                          style={{ width: cell.column.getSize() }}
+                          width={cell.column.getSize()}
                         >
-                          <div className="min-w-0">
-                            {content}
-                          </div>
+                          {content}
                         </ReflectedTableCell>
                       );
                     })}

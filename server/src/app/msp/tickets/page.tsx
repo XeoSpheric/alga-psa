@@ -1,9 +1,9 @@
 import { decodeTicketWhere } from '@alga-psa/tickets/lib/ticketWhereUrl';
 import { getConsolidatedTicketListData } from '@alga-psa/tickets/actions/optimizedTicketActions';
-import { getCurrentUser, getCurrentUserPermissions, getUserPreference } from '@alga-psa/user-composition/actions';
+import { getCurrentUser, getCurrentUserPermissions, getCurrentUserPreferencesBatch } from '@alga-psa/user-composition/actions/userQueryActions';
 import { getTicketingDisplaySettings } from '@alga-psa/tickets/actions/ticketDisplaySettings';
 import { getTeams, isTeamActionError } from '@alga-psa/teams/actions';
-import type { ITag, ITicketListFilters, ListViewCollection, ListViewSummary } from '@alga-psa/types';
+import type { ITicketListFilters, ListViewCollection, ListViewSummary } from '@alga-psa/types';
 import MspTicketsPageClient from '@alga-psa/msp-composition/tickets/MspTicketsPageClient';
 import { getSmartSearchAvailability } from '@enterprise/lib/actions/smartSearchActions';
 import {
@@ -16,14 +16,11 @@ import { checkCurrentUserPermissions } from '@alga-psa/auth/actions/permissionAc
 import { listListViews } from '@alga-psa/list-views/actions/listViewActions';
 import { LIST_VIEW_URL_PARAM } from '@alga-psa/list-views/lib/registry';
 import type { TicketListViewFilters } from '@alga-psa/list-views/lib/definitions/tickets';
-import { checkTagPermissions, getAllTags } from '@alga-psa/tags/actions/tagActions';
+import { checkTagPermissions } from '@alga-psa/tags/actions/tagActions';
 import { ticketListViewFilters } from '@alga-psa/tickets/lib/ticketListViewAdapter';
 import { getSingleClientScope } from '@alga-psa/tickets/lib/ticketWhereFilters';
-import {
-  isTicketListSortKey,
-  isTicketStatusOpenFilter,
-  TICKET_STATUS_FILTER_OPEN,
-} from '@alga-psa/tickets/lib';
+import { isTicketListSortKey } from '@alga-psa/tickets/lib/ticketListSort';
+import { isTicketStatusOpenFilter, TICKET_STATUS_FILTER_OPEN } from '@alga-psa/tickets/lib/ticketStatusFilter';
 import { foldLegacyClientId, normalizeAssignedToIds } from '@alga-psa/tickets/lib/ticketFilterUtils';
 import {
   hasBoardFilterParam,
@@ -97,19 +94,31 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
 
     // Decided on the server so the Smart search affordance is right on first
     // paint. The CE stub answers false; any failure hides it.
-    const smartSearchAvailable = await getSmartSearchAvailability('ticket')
+    const smartSearchRequest = getSmartSearchAvailability('ticket')
       .then((result) => result?.available === true)
       .catch(() => false);
 
     // Await searchParams as required in Next.js 15
     const params = await searchParams;
+    const searchString = new URLSearchParams(
+      Object.entries(params ?? {}).flatMap(([key, value]): [string, string][] => {
+        if (value === undefined) return [];
+        return Array.isArray(value) ? value.map(item => [key, item]) : [[key, value]];
+      })
+    ).toString();
+
+    const preferenceKeys = [TICKETS_PAGE_SIZE_SETTING];
+    const restoreBoard = !hasBoardFilterParam(searchString);
+    if (restoreBoard) preferenceKeys.push(TICKETS_LAST_ACTIVE_BOARD_SETTING);
+    const preferences = await getCurrentUserPreferencesBatch(preferenceKeys).catch(() => null);
+    const displayRequest = getTicketingDisplaySettings().catch(() => undefined);
 
     // Parse pagination parameters
     const page = params?.page && typeof params.page === 'string' ? parseInt(params.page, 10) : 1;
     // Read whether or not the URL overrides it: the list's preference hook is
     // handed this value, and so never spends getCurrentUser + getUserPreference
     // of its own on mount to learn what is already in hand here.
-    const savedPageSize = await getUserPreference(user!.user_id, TICKETS_PAGE_SIZE_SETTING).catch(() => null);
+    const savedPageSize = preferences?.[TICKETS_PAGE_SIZE_SETTING];
     const storedPageSize = typeof savedPageSize === 'number' && Number.isFinite(savedPageSize) && savedPageSize > 0
       ? savedPageSize
       : null;
@@ -269,36 +278,8 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
     delete filtersFromURL.clientId;
     if (foldedFromURL.where) filtersFromURL.where = foldedFromURL.where;
 
-    // ── Board memory, resolved before first paint ──────────────────────────
-    //
-    // The remembered board tab used to be restored by a client effect that fired
-    // once the preference resolved — a second list fetch, a board that visibly
-    // jumped a beat after the list had already rendered, and a
-    // history.replaceState late enough to land *after* a ticket click and bounce
-    // the user back to the list. Resolving it here means first paint is already
-    // the remembered board and nothing re-writes history on arrival.
-    //
-    // A URL that names a board still wins outright, and a URL carrying filter
-    // intent still outranks the board's stored view: a shared link is about
-    // *these tickets*, not about the board's usual way of looking at them.
-    const searchString = new URLSearchParams(
-      Object.entries(params ?? {}).flatMap(([key, value]): [string, string][] => {
-        if (value === undefined) return [];
-        return Array.isArray(value) ? value.map(item => [key, item]) : [[key, value]];
-      })
-    ).toString();
-
-    // ── The opening named view, resolved before first paint ────────────────
-    //
-    // Same defect as the board memory, one layer up: the picker loaded the
-    // list's views from the browser and then *applied* the opening view, which
-    // meant a second full list fetch for data this page had already sent, 3.8 s
-    // into the serial server-action queue. Resolution happens here, so the one
-    // fetch below is already the view the user asked for and the picker opens
-    // with it marked active.
-    //
-    // Precedence is the hook's, unchanged: `?view=` → the personal default
-    // (unless the URL already states the list's filters) → the baseline.
+    // Resolve the opening view before the first fetch. Explicit filters take
+    // precedence over the personal default and the remembered board's view.
     const viewsResult = await listListViews(TICKETS_LIST_KEY).catch(() => null);
     // No access to views on this list (or a failed read) is an empty picker,
     // which is exactly what the hook's own failure path produces.
@@ -353,13 +334,8 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
     // Hoisted out of the list fetch below: the board's stored view resolves
     // through the tenant layer, so both must be in hand before the filters the
     // list is fetched with are decided.
-    const [displaySettings, rememberedBoardId] = await Promise.all([
-      getTicketingDisplaySettings(),
-      hasBoardFilterParam(searchString)
-        ? Promise.resolve(null)
-        : getUserPreference(user!.user_id, TICKETS_LAST_ACTIVE_BOARD_SETTING).catch(() => null),
-    ]);
-
+    const displaySettings = await displayRequest;
+    const rememberedBoardId = restoreBoard ? preferences?.[TICKETS_LAST_ACTIVE_BOARD_SETTING] : null;
     const storedBoardId = typeof rememberedBoardId === 'string' ? rememberedBoardId.trim() : '';
     // A named view carries its own board scope, so when one applies the
     // remembered tab has already been superseded (it is still remembered, and
@@ -470,32 +446,11 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
       return <div id="tickets-error-message">{message}</div>;
     }
 
-    // ── The list's toolbar and header lookups ──────────────────────────────
-    //
-    // Each of these was a server action the list fired on mount, and Next runs a
-    // page's actions strictly one at a time: fifteen small calls on open spent
-    // seconds queued behind each other, 65–140 ms of auth and tenant context
-    // each before touching a row. They are awaited one after another here
-    // rather than in a Promise.all on purpose — the saving is in paying that
-    // per-call cost once, and the production coordinator cannot afford another
-    // handful of parallel connections per page view.
-    //
-    // All of it is decoration or presentation: a failed lookup leaves its
-    // control empty exactly as the browser-side catch did, and never the page.
+    // Preserve one connection at a time for secondary queries. The server
+    // streams each group as it completes, so rows can be used immediately.
     const filterLocationsClientId = getSingleClientScope(fetchFilters.where);
-    const initialFilterLocations = await listTicketFilterLocations(filterLocationsClientId)
-      .then(rows => (Array.isArray(rows) ? rows : []))
-      .catch(() => []);
-    const initialFilterContactGroups = await listTicketFilterContactGroups(filterLocationsClientId)
-      .then(rows => (Array.isArray(rows) ? rows : []))
-      .catch(() => []);
-    const initialBoardStats = await getBoardListStats().catch(() => null);
-    const initialBoardIdentities = await getBoardIdentities()
-      .then(rows => (Array.isArray(rows) ? rows : []))
-      .catch(() => null);
-    const allTags = await getAllTags()
-      .then(tags => (Array.isArray(tags) ? (tags as ITag[]) : null))
-      .catch(() => null);
+    // Row mappings already travel in consolidatedData.metadata.ticketTags.
+    // The picker loads a permission-scoped catalog on demand.
     const ticketTagPermissions = await checkTagPermissions('ticket').catch(() => null);
 
     // Presentation gates on the `View ▾` defaults items and the row menu's
@@ -524,11 +479,26 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
       loaded: true,
     };
 
+    const filterOptions = (async () => {
+      const locations = await listTicketFilterLocations(filterLocationsClientId)
+        .then(rows => (Array.isArray(rows) ? rows : []))
+        .catch(() => []);
+      const groups = await listTicketFilterContactGroups(filterLocationsClientId)
+        .then(rows => (Array.isArray(rows) ? rows : []))
+        .catch(() => []);
+      return { locations, groups };
+    })();
+    const boardSummary = filterOptions.then(async () => {
+      const stats = await getBoardListStats().catch(() => null);
+      const identities = await getBoardIdentities().catch(() => null);
+      return { stats, identities: Array.isArray(identities) ? identities : null };
+    });
+    const smartSearchAvailable = await smartSearchRequest;
+
     return (
       <div id="tickets-page-container" className="bg-[rgb(var(--color-app-ground))] pb-page-edge">
         <MspTicketsPageClient
           consolidatedData={consolidatedData}
-          initialFormOptions={consolidatedData.options}
           currentUser={user!}
           initialFilters={initialFilters}
           initialPage={page}
@@ -548,14 +518,11 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
               ? undefined
               : (typeof rememberedBoardId === 'string' ? rememberedBoardId : null)
           }
-          initialFilterLocations={initialFilterLocations}
+          filterOptions={filterOptions}
           initialFilterLocationsClientId={filterLocationsClientId}
-          initialFilterContactGroups={initialFilterContactGroups}
-          initialBoardStats={initialBoardStats}
-          initialBoardIdentities={initialBoardIdentities}
+          boardSummary={boardSummary}
           initialCanManageViewDefaults={canManageViewDefaults}
           initialTemplatePermissions={templatePermissions}
-          initialAllTags={allTags}
           initialTagPermissions={ticketTagPermissions}
           listCallout={productCode === 'psa' ? <CoManagedCalloutStrip /> : undefined}
         />

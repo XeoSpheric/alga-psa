@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { ColumnDefinition, ITicketListItem, ITicketCategory, TicketResponseState, ITag, IBoard } from '@alga-psa/types';
-import { TagManager } from '@alga-psa/tags/components';
+import { TagManager, type SharedTagChoices } from '@alga-psa/tags/components';
 import type { TagSize } from '@alga-psa/ui/components/tags';
 import { Tooltip } from '@alga-psa/ui/components/Tooltip';
 import UserAvatar from '@alga-psa/ui/components/UserAvatar';
@@ -156,6 +156,7 @@ interface CreateTicketColumnsOptions {
   ticketTagsRef?: React.MutableRefObject<Record<string, ITag[]>>;
   onTagsChange?: (ticketId: string, tags: ITag[]) => void;
   tagSize?: TagSize;
+  tagChoices?: SharedTagChoices;
   showTags?: boolean;
   /** Show the inline tags without add, remove or edit (the viewer cannot update tickets). */
   tagsReadOnly?: boolean;
@@ -199,6 +200,7 @@ export function createTicketColumns(options: CreateTicketColumnsOptions): Column
     isTicketChanged,
     ticketTagsRef,
     onTagsChange,
+    tagChoices,
     tagSize = 'md',
     showTags = true,
     tagsReadOnly = false,
@@ -344,6 +346,7 @@ export function createTicketColumns(options: CreateTicketColumnsOptions): Column
                   <TagManager
                     entityId={record.ticket_id}
                     entityType="ticket"
+                    sharedChoices={tagChoices}
                     initialTags={ticketTagsRef.current[record.ticket_id] || []}
                     onTagsChange={(tags) => onTagsChange(record.ticket_id!, tags)}
                     readOnly={tagsReadOnly}

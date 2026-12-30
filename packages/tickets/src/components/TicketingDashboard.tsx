@@ -5,17 +5,14 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useR
 import { useDefaultNotificationSuppression } from '../lib/notificationSuppressionDefaults';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import BulkBundleDialog from './BulkBundleDialog';
 import { ITicket, ITicketListItem, ITicketCategory, ITicketListFilters, ITicketListViewSummary } from '@alga-psa/types';
 import { ITag } from '@alga-psa/types';
 import { buildCreateTicketHref } from '../lib/createTicketRoute';
 import { createTicketActionsColumn } from './ticketActionsColumn';
-import BatchDuplicateTicketDialog from './ticket/BatchDuplicateTicketDialog';
 import { useTicketTemplatePermissions, type TicketTemplatePermissions } from './templates/useTicketTemplatePermissions';
 import { NO_BOARD_VALUE } from './BoardFilterPicker';
 import BoardTabStrip from './BoardTabStrip';
 import BulkTicketActionBar from './BulkTicketActionBar';
-import BulkHandoffDialog from './BulkHandoffDialog';
 import { selectBulkHandoffTickets, type BulkHandoffTicket } from '../lib/bulkHandoff';
 import type { SmartSearchResultsProps } from '@alga-psa/ui/components/SmartSearchResults';
 import type { TicketSmartSearchRowMetadata } from '../lib/smartTicketSearch/types';
@@ -71,9 +68,8 @@ import {
   ListToolbarSurface,
   useDebouncedValue,
 } from '@alga-psa/ui/components/ListToolbar';
-import { useSeedTags, useTagPermissions } from '@alga-psa/tags/hooks';
+import { useSeedTags, useTagPermissions, useListTagChoices } from '@alga-psa/tags/hooks';
 import type { TagPermissions } from '@alga-psa/tags/context';
-import { LabelPrintDialog } from '@alga-psa/ui/components';
 import { IBoard, IClient, IContact, IUser, ITeam } from '@alga-psa/types';
 import { DataTable } from '@alga-psa/ui/components/DataTable';
 import { Dialog, DialogContent } from '@alga-psa/ui/components/Dialog';
@@ -155,6 +151,11 @@ import TicketNotificationSuppressionControl, {
 } from './ticket/TicketNotificationSuppressionControl';
 
 type AnySmartSearchResultsProps = SmartSearchResultsProps<unknown, Record<string, unknown>, unknown>;
+
+const BulkBundleDialog = dynamic(() => import('./BulkBundleDialog'));
+const BatchDuplicateTicketDialog = dynamic(() => import('./ticket/BatchDuplicateTicketDialog'));
+const BulkHandoffDialog = dynamic(() => import('./BulkHandoffDialog'));
+const LabelPrintDialog = React.lazy(() => import('@alga-psa/ui/components/labels/LabelPrintDialog'));
 
 const EnterpriseSmartSearchResults = dynamic(
   () => import('@enterprise/components/smartSearch/SmartSearchResults').then(
@@ -266,6 +267,11 @@ interface TicketingDashboardProps {
   initialFilterLocationsClientId?: string | null;
   /** The contact group filter's options, loaded for the same client as the locations. */
   initialFilterContactGroups?: WhereContactGroupOption[];
+  filterOptions?: Promise<{ locations: WhereLocationOption[]; groups: WhereContactGroupOption[] }>;
+  boardSummary?: Promise<{
+    stats: Record<string, BoardListStats> | null;
+    identities: BoardIdentity[] | null;
+  }>;
   initialBoardStats?: Record<string, BoardListStats> | null;
   initialBoardIdentities?: BoardIdentity[] | null;
   /** Presentation gate on the save/reset view items; the actions enforce it too. */
@@ -417,6 +423,8 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
   initialFilterLocations,
   initialFilterLocationsClientId = null,
   initialFilterContactGroups,
+  filterOptions,
+  boardSummary,
   initialBoardStats,
   initialBoardIdentities,
   initialCanManageViewDefaults,
@@ -500,6 +508,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
   useSeedTags(initialAllTags, initialTagPermissions ? { ticket: initialTagPermissions } : undefined);
   // Pre-fetch tag permissions to prevent individual API calls
   useTagPermissions(['ticket']);
+  const tagChoices = useListTagChoices('ticket');
 
   const [tickets, setTickets] = useState<ITicketListItem[]>(initialTickets);
   const [isPrintLabelsOpen, setIsPrintLabelsOpen] = useState(false);
@@ -673,11 +682,18 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
   // holds. Cleared on the first fetch of our own, so coming back to that scope
   // loads it again rather than showing another client's locations.
   const serverLocationScopeRef = useRef<string | null | undefined>(
-    initialFilterLocations ? initialFilterLocationsClientId : undefined
+    initialFilterLocations || filterOptions ? initialFilterLocationsClientId : undefined
   );
   useEffect(() => {
     if (serverLocationScopeRef.current !== undefined && serverLocationScopeRef.current === scopedClientId) {
-      return;
+      if (!filterOptions) return;
+      let active = true;
+      void filterOptions.then(({ locations, groups }) => {
+        if (!active) return;
+        setWhereLocationOptions(locations);
+        setWhereContactGroupOptions(groups);
+      }).catch(() => { /* Leave the optional filters empty on a failed stream. */ });
+      return () => { active = false; };
     }
     serverLocationScopeRef.current = undefined;
     let cancelled = false;
@@ -700,7 +716,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
       }
     })();
     return () => { cancelled = true; };
-  }, [scopedClientId]);
+  }, [scopedClientId, filterOptions]);
   const [tagsVersion, setTagsVersion] = useState(0); // Used to force re-render when tags are fetched
 
   // Options for the contact filter, cross-linked to the client filter: a
@@ -749,7 +765,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
   
   const tagEditGeneration = smartSearchGenerationRef.current;
   const tagEditBelongsToSmartSearch = smartSearch.active;
-  const handleTagsChange = (ticketId: string, tags: ITag[]) => {
+  const handleTagsChange = useCallback((ticketId: string, tags: ITag[]) => {
     // TagManager can finish an edit after its row has been replaced. Keep that
     // callback bound to the list/search generation that rendered it.
     if (tagEditGeneration !== smartSearchGenerationRef.current) {
@@ -776,7 +792,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
       }
       return [...current, ...newTags];
     });
-  };
+  }, [tagEditGeneration, tagEditBelongsToSmartSearch]);
 
   useEffect(() => {
     setTickets(initialTickets);
@@ -915,7 +931,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
   // and the tabs render without pills until (or unless) the stats arrive.
   const [boardStats, setBoardStats] = useState<Record<string, BoardListStats> | null>(initialBoardStats ?? null);
   useEffect(() => {
-    if (initialBoardStats) return;
+    if (initialBoardStats || boardSummary) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -931,7 +947,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [initialBoardStats]);
+  }, [initialBoardStats, boardSummary]);
 
   // Board identity (manager, SLA policy) for the header. Loaded out of band
   // alongside the stats, for the same reason: the header's identity is the part
@@ -943,7 +959,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
       : null)
   );
   useEffect(() => {
-    if (initialBoardIdentities) return;
+    if (initialBoardIdentities || boardSummary) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -956,7 +972,18 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
       }
     })();
     return () => { cancelled = true; };
-  }, [initialBoardIdentities]);
+  }, [initialBoardIdentities, boardSummary]);
+
+  useEffect(() => {
+    if (!boardSummary) return;
+    let cancelled = false;
+    void boardSummary.then(({ stats, identities }) => {
+      if (cancelled) return;
+      setBoardStats(stats);
+      setBoardIdentities(identities && Object.fromEntries(identities.map(row => [row.boardId, row])));
+    }).catch(() => { /* The list remains usable without decorations. */ });
+    return () => { cancelled = true; };
+  }, [boardSummary]);
 
   // Presentation-only gate on the save/reset items; the actions enforce it too.
   const [canManageViewDefaults, setCanManageViewDefaults] = useState(initialCanManageViewDefaults === true);
@@ -1862,6 +1889,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
       isTicketChanged: (ticketId) => changeStateRef.current.has(ticketId),
       ticketTagsRef: displayedTicketTagsRef,
       onTagsChange: handleTagsChange,
+      tagChoices,
       tagsReadOnly: !canUpdateTickets,
       tagSize: densityClasses.tagSize,
       showClient: true,
@@ -2006,6 +2034,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
     viewPresentation,
     handleTicketClick,
     handleTagsChange,
+    tagChoices,
     canUpdateTickets,
     displayedTicketTagsRef,
     displayedAgentAvatarUrls,
@@ -3000,24 +3029,26 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
           onCompleted={() => onFilterChange({})}
         />
       )}
-      {seatHandoffDirection && (
+      {seatHandoffDirection && isBulkHandoffOpen && hasSelection && (
         <BulkHandoffDialog
           id={id}
-          isOpen={isBulkHandoffOpen && hasSelection}
+          isOpen
           direction={seatHandoffDirection}
           tickets={selectedHandoffTickets}
           onClose={() => setIsBulkHandoffOpen(false)}
           onHandedOver={handleBulkHandoffDone}
         />
       )}
-      <BulkBundleDialog
-        id={id}
-        isOpen={isBundleDialogOpen}
-        onClose={() => setIsBundleDialogOpen(false)}
-        initialTicketIds={selectedTicketIdsArray}
-        knownRows={[tickets, smartSearchRows]}
-        onBundled={() => { clearSelection(); onFilterChange({}); }}
-      />
+      {isBundleDialogOpen && (
+        <BulkBundleDialog
+          id={id}
+          isOpen
+          onClose={() => setIsBundleDialogOpen(false)}
+          initialTicketIds={selectedTicketIdsArray}
+          knownRows={[tickets, smartSearchRows]}
+          onBundled={() => { clearSelection(); onFilterChange({}); }}
+        />
+      )}
       <BulkTicketActionBar
         idPrefix={`${id}-bulk`}
         count={selectedTicketIds.size}
@@ -3072,13 +3103,15 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
         onClear={clearSelection}
       />
       {isPrintLabelsOpen && (
-        <LabelPrintDialog
-          isOpen={isPrintLabelsOpen}
-          onClose={() => setIsPrintLabelsOpen(false)}
-          labelClass="ticket-work-tag"
-          ids={selectedTicketIdsArray}
-          idPrefix={`${id}-print-labels`}
-        />
+        <React.Suspense fallback={null}>
+          <LabelPrintDialog
+            isOpen={isPrintLabelsOpen}
+            onClose={() => setIsPrintLabelsOpen(false)}
+            labelClass="ticket-work-tag"
+            ids={selectedTicketIdsArray}
+            idPrefix={`${id}-print-labels`}
+          />
+        </React.Suspense>
       )}
     </ReflectionContainer>
     </ListPage>

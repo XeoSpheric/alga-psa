@@ -2,9 +2,10 @@
 // Cold builds on a single core: avoid a fresh Nx executor and npm process
 // for every tsup invocation. Keep Nx as the authority on dependency order.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { packageCache } from './self-host-package-cache.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -27,6 +28,8 @@ try {
   const { tasks, graph } = read(plan);
   const visited = new Set();
   const steps = [];
+  const reuse = packageCache(root);
+  let reused = 0;
   function visit(id) {
     if (visited.has(id)) return;
     visited.add(id);
@@ -47,7 +50,24 @@ try {
     const directTsup = config.executor === 'nx:run-commands' && command === 'tsup';
     const simpleBuild = npmBuild && scripts.build === 'tsup' && !scripts.prebuild && !scripts.postbuild;
     if (directTsup || simpleBuild) {
-      steps.push(() => run(join(root, 'node_modules/.bin/tsup'), ['--silent'], cwd));
+      steps.push(async () => {
+        // Only the shared preset sets absWorkingDir per package. Keep all
+        // other configs isolated so their relative paths remain correct.
+        const configFile = join(cwd, 'tsup.config.ts');
+        if (!existsSync(configFile) || !readFileSync(configFile, 'utf8').includes('../build-tools/tsup-preset')) {
+          return run(join(root, 'node_modules/.bin/tsup'), ['--silent'], cwd);
+        }
+        const hit = await reuse(cwd, async () => {
+          process.chdir(cwd);
+          try {
+            const { build } = await import('tsup');
+            await build({ silent: true });
+          } finally {
+            process.chdir(root);
+          }
+        });
+        if (hit) reused++;
+      });
     } else if (npmBuild) {
       steps.push(() => run('npm', ['run', 'build'], cwd));
     } else {
@@ -57,7 +77,8 @@ try {
   visit('server:build-deps');
   if (!steps.length) throw new Error('No production dependency tasks found');
   console.log('Building %d production dependencies serially', steps.length);
-  for (const step of steps) step();
+  for (const step of steps) await step();
+  console.log('Reused %d verified package builds', reused);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

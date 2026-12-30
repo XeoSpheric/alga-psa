@@ -99,8 +99,8 @@ beforeEach(async () => {
       old_category_id text, standard_category_id text);
     CREATE TABLE boards (tenant text, board_id text, board_name text, category_type text, priority_type text,
       is_default boolean, is_inactive boolean);
-    CREATE TABLE statuses (tenant text, status_id text, status_type text, order_number integer, name text, board_id text);
-    CREATE TABLE priorities (tenant text, priority_id text, item_type text, order_number integer, priority_name text);
+    CREATE TABLE statuses (tenant text, status_id text, status_type text, order_number integer, name text, board_id text, is_closed boolean);
+    CREATE TABLE priorities (tenant text, priority_id text, item_type text, order_number integer, priority_name text, color text);
     CREATE TABLE tickets (tenant text, ticket_id text, board_id text, category_id text, subcategory_id text);
     CREATE TABLE tag_definitions (tenant text, tag_id text, tag_text text, tagged_type text,
       background_color text, text_color text, created_at text, board_id text);

@@ -55,8 +55,8 @@ const h = vi.hoisted(() => {
   return { autoMock, NullComponent, searchState, SmartSearchResults, reviewPrint, loadByIds, tagCallbacks };
 });
 
-vi.mock('@alga-psa/ui/components', () => ({
-  LabelPrintDialog: (props: any) => (
+vi.mock('@alga-psa/ui/components/labels/LabelPrintDialog', () => ({
+  default: (props: any) => (
     <div data-testid="label-dialog" data-label-class={props.labelClass} data-ids={JSON.stringify(props.ids)} />
   ),
 }));
@@ -307,7 +307,7 @@ describe('TicketingDashboard bulk print labels', () => {
 
     await userEvent.click(await pick('ticketing-dashboard-bulk-print-labels-button'));
 
-    const dialog = screen.getByTestId('label-dialog');
+    const dialog = await screen.findByTestId('label-dialog');
     expect(dialog.getAttribute('data-label-class')).toBe('ticket-work-tag');
     expect(JSON.parse(dialog.getAttribute('data-ids')!).sort()).toEqual(['t-0', 't-2']);
   });

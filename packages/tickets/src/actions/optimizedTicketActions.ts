@@ -1,5 +1,6 @@
 'use server';
 
+import { ticketReferenceData } from '../lib/ticketReferenceCache';
 import { mainStreamCommentCondition, mainStreamCommentSql } from '@alga-psa/shared/lib/commentAudience';
 import { canSearchTicketOrigins } from '@alga-psa/authorization/ticketSearchAuthorization';
 import { restrictTicketOriginSearch } from '@alga-psa/shared/lib/tickets/restrictTicketOriginSearch';
@@ -2882,63 +2883,60 @@ export const getTicketFormOptions = withAuth(async (user, { tenant }) => {
       const onReadableBoards = <Q extends Knex.QueryBuilder>(query: Q, column: string = 'board_id'): Q =>
         (readableBoardIds === null ? query : query.whereIn(column, readableBoardIds)) as Q;
 
-      const [
-        statuses,
-        priorities,
-        boards,
-        categories,
-        users,
-        tags
-      ] = await Promise.all([
-      onReadableBoards(tenantScopedTable(trx, 'statuses', tenant)
-        .where({
-          status_type: 'ticket'  // Changed from item_type to status_type
-        }))
-        .orderBy('order_number', 'asc')
-        .orderBy('name', 'asc'),
+      const [[statuses, priorities, boards, categories], users, tags] = await Promise.all([
+        ticketReferenceData(trx, tenant, 'filters', readableBoardIds, () => Promise.all([
+          onReadableBoards(tenantScopedTable(trx, 'statuses', tenant)
+            .select('status_id', 'name', 'is_closed', 'board_id')
+            .where({
+              status_type: 'ticket'
+            }))
+            .orderBy('order_number', 'asc')
+            .orderBy('name', 'asc'),
 
-      // Fetch only tenant-specific ticket priorities (includes ITIL ones copied to tenant)
-      tenantScopedTable(trx, 'priorities', tenant)
-        .where({ item_type: 'ticket' })
-        .orderBy('order_number', 'asc')
-        .orderBy('priority_name', 'asc'),
-      
-      onReadableBoards(tenantScopedTable(trx, 'boards', tenant), 'board_id')
-        .orderBy('board_name', 'asc'),
+          // Fetch only tenant-specific ticket priorities (includes ITIL ones copied to tenant)
+          tenantScopedTable(trx, 'priorities', tenant)
+            .select('priority_id', 'priority_name', 'color')
+            .where({ item_type: 'ticket' })
+            .orderBy('order_number', 'asc')
+            .orderBy('priority_name', 'asc'),
 
-      // Every category of the boards the caller may read: this list is rendered on the all-boards
-      // tab and on a single board's tab alike. R9 keeps one entry per standard category, whichever
-      // board's copy it is, and the aliases let a stored filter holding another board's copy be
-      // translated rather than dropped.
-      onReadableBoards(tenantScopedTable(trx, 'categories', tenant))
-        .orderBy('display_order', 'asc')
-        .orderBy('category_name', 'asc')
-        .then(async (rows) => standardCategoryFilterOptions(
-          await attachRetainedCategoryFilterIds(trx, tenant, rows as ITicketCategory[])
-        )),
-      
-      // Assignee and user options are internal staff only: a portal (client) user is never a valid assignee,
-      // for any client, whoever is asking. A seat technician is offered the people projection instead of the
-      // tenant's staff (MSP staff by name only, and the technicians of their own client).
-      seatAssignees
-        ? seatAssignees.map((person) => projectedPersonToUser(person, tenant))
-        : restrictToSeatAudience(
-          tenantScopedTable(trx, 'users', tenant)
-            .where('user_type', 'internal')
-            .select(...USER_RESPONSE_FIELD_NAMES),
-          seatAssigneeAudience
-        ).orderBy('first_name', 'asc'),
+          onReadableBoards(tenantScopedTable(trx, 'boards', tenant), 'board_id')
+            .orderBy('board_name', 'asc'),
 
-      // Fetch all unique tags for tickets (with colors, filtering orphans)
-      // Use DISTINCT ON for deduplication by tag_text (PostgreSQL-specific but works with Citus)
-      scopedDb.table('tag_definitions as td')
-        .distinctOn('td.tag_text')
-        .select('td.tag_id', 'td.tag_text', 'td.background_color', 'td.text_color')
-        .where('td.tagged_type', 'ticket')
-        .whereExists(ticketTagMappingsQuery)
-        .orderBy('td.tag_text', 'asc')
-        .orderBy('td.created_at', 'asc')
-    ]);
+          // Every category of the boards the caller may read: this list is rendered on the all-boards
+          // tab and on a single board's tab alike. R9 keeps one entry per standard category, whichever
+          // board's copy it is, and the aliases let a stored filter holding another board's copy be
+          // translated rather than dropped.
+          onReadableBoards(tenantScopedTable(trx, 'categories', tenant))
+            .orderBy('display_order', 'asc')
+            .orderBy('category_name', 'asc')
+            .then(async (rows) => standardCategoryFilterOptions(
+              await attachRetainedCategoryFilterIds(trx, tenant, rows as ITicketCategory[])
+            )),
+        ])),
+
+        // Assignee and user options are internal staff only: a portal (client) user is never a valid assignee,
+        // for any client, whoever is asking. A seat technician is offered the people projection instead of the
+        // tenant's staff (MSP staff by name only, and the technicians of their own client).
+        seatAssignees
+          ? seatAssignees.map((person) => projectedPersonToUser(person, tenant))
+          : restrictToSeatAudience(
+            tenantScopedTable(trx, 'users', tenant)
+              .where('user_type', 'internal')
+              .select(...USER_RESPONSE_FIELD_NAMES),
+            seatAssigneeAudience
+          ).orderBy('first_name', 'asc'),
+
+        // Fetch all unique tags for tickets (with colors, filtering orphans)
+        // Use DISTINCT ON for deduplication by tag_text (PostgreSQL-specific but works with Citus)
+        scopedDb.table('tag_definitions as td')
+          .distinctOn('td.tag_text')
+          .select('td.tag_id', 'td.tag_text', 'td.background_color', 'td.text_color')
+          .where('td.tagged_type', 'ticket')
+          .whereExists(ticketTagMappingsQuery)
+          .orderBy('td.tag_text', 'asc')
+          .orderBy('td.created_at', 'asc')
+      ]);
 
       // The pickers get the narrow user DTO (no credentials, contact details or directory metadata), marked
       // for assignability so a seat technician's assignee controls still offer only its own client's technicians.

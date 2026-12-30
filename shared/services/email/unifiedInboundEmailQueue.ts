@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { createClient, type RedisClientType } from 'redis';
 import { getSecret } from '@alga-psa/core/secrets';
 import { recordQueueJobOutcome } from './inboundEmailMetrics';
+import { waitForQueueItem } from './waitForQueueItem';
 import type {
   GoogleInboundEmailPointer,
   ImapInboundEmailPointer,
@@ -448,10 +449,15 @@ export async function claimUnifiedInboundEmailQueueJob(params: {
     }
 
     if ((envelope as any).status === 'empty') {
-      if (Date.now() >= deadline) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
         return null;
       }
-      await sleep(CLAIM_POLL_INTERVAL_MS);
+      if (process.env.ALGA_BLOCKING_EMAIL_QUEUE !== 'true') {
+        await sleep(Math.min(CLAIM_POLL_INTERVAL_MS, remainingMs));
+        continue;
+      }
+      await waitForQueueItem(client, queueConfig.readyQueueKey, remainingMs);
       continue;
     }
 

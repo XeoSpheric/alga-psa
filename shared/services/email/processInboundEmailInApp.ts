@@ -2886,8 +2886,8 @@ async function processInboundEmail(
   // Only the verified From mailbox can change outbound policy. Neither a
   // forwarded body, a watcher nor a fallback contact establishes that identity.
   const from = emailData.from?.email?.trim() ?? '';
-  const mailbox = (from.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? from).trim().toLowerCase();
-  const autoBlockSender = contactSenderTrusted && !senderIsProviderMailbox && senderEmail === mailbox && isNoReplyAddress(mailbox)
+  const fromMailbox = (from.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? from).trim().toLowerCase();
+  const autoBlockSender = contactSenderTrusted && !senderIsProviderMailbox && senderEmail === fromMailbox && isNoReplyAddress(fromMailbox)
     ? senderEmail
     : undefined;
 

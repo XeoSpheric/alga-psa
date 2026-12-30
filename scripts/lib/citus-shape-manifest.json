@@ -293,6 +293,7 @@
     "document_upload_sessions": "distributed",
     "document_versions": "distributed",
     "documents": "distributed",
+    "email_blocked_recipients": "distributed",
     "email_conversation_channels": "distributed",
     "email_conversation_correspondents": "distributed",
     "email_conversation_send_operations": "distributed",

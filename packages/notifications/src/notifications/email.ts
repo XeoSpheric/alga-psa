@@ -466,6 +466,7 @@ export class EmailNotificationService implements NotificationService {
         html: compiledBody,
         text: compiledBody.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(),
       });
+      if (result.status === 'skipped') return result;
       const success = result.status === 'sent';
 
       await log({

@@ -780,12 +780,13 @@ export async function sendEventEmail(
     // first and the ticket closed later, or a ticket reopened and closed again).
     const claim = resolveDeliveryClaim(params, commentTemplate && managedCommentDelivery ? attachmentCommentId : undefined);
     const ledgered = claim !== null;
+    let copies = params.delivery?.copies;
     const finishLedger = async (state: DeliveryFinishState, outcome?: { error?: string; errorCode?: string }) => {
       await finishDelivery(knex, claim!.ledger, claim!.tenant, claim!.key, state, outcome);
       // The Cc/Bcc of this one message share its outcome: they are recipients of the delivery the
       // claimed row owns, never deliveries that can be retried on their own.
-      if (params.delivery?.copies?.length) {
-        await recordCopyDeliveries(knex, claim!.ledger, claim!.tenant, params.delivery.copies, state);
+      if (copies?.length) {
+        await recordCopyDeliveries(knex, claim!.ledger, claim!.tenant, copies, state);
       }
     };
     if (options && !claim) throw new Error('Guarded email delivery requires a delivery ledger');
@@ -846,6 +847,10 @@ export async function sendEventEmail(
         { ...providerError.metadata, requiresReconciliation: !notSent });
     });
 
+    if (copies?.length && result.blockedRecipients?.length) {
+      const blocked = new Set(result.blockedRecipients);
+      copies = copies.filter(({ key }) => !blocked.has(String(key.recipient).trim().toLowerCase()));
+    }
     if (ledgered) {
       if (result.success && !result.queued) {
         // Record success before ancillary reply-token/log writes can fail.
@@ -945,6 +950,12 @@ export async function sendEventEmail(
     // provider-specific properties.
     const { errorCode, status: providerStatus, requestId } = extractProviderErrorLogFields(error);
 
+    // Subscribers treat a non-retryable refusal as a skip. Returning here
+    // would cause them to insert a successful notification log.
+    if (errorCode === 'RECIPIENT_BLOCKED') {
+      logger.info('[SendEventEmail] Skipped blocked recipient', { tenantId: params.tenantId });
+      throw error;
+    }
     logger.error('[SendEventEmail] Failed to publish email event:', {
       error,
       to: params.to,

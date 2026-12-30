@@ -74,7 +74,7 @@ export const ACCEPTABLE_AREAS = {
   report_schedules: { label: 'Scheduled reports', tables: ['report_schedules'] },
   report_runs: { label: 'Log of past report runs', tables: ['report_schedule_runs'] },
   email_setup: { label: 'Email templates and inbound email rules', tables: [
-    'tenant_email_templates', 'inbound_email_rules', 'inbound_ticket_defaults'] },
+    'tenant_email_templates', 'inbound_email_rules', 'inbound_ticket_defaults', 'email_blocked_recipients'] },
   email_senders: { label: 'Email sender addresses and their routing', tables: ['email_sender_addresses', 'email_sender_routes'] },
   notification_settings: { label: 'Notification settings', tables: [
     'notification_settings', 'tenant_notification_category_settings', 'tenant_notification_subtype_settings',

@@ -477,6 +477,7 @@ export const TENANT_TABLE_MANIFEST: readonly TenantTableEntry[] = [
   { table: 'email_conversation_correspondents', deletion: 'ordered', export: { rank: 4.7 }, citus: 'distributed' },
   { table: 'email_conversation_send_operations', deletion: 'ordered', export: { rank: 4.8 }, citus: 'distributed' },
   { table: 'email_conversation_channels', deletion: 'ordered', export: { rank: 4.6 }, citus: 'distributed' },
+  { table: 'email_blocked_recipients', deletion: 'ordered' },
   { table: 'email_sender_addresses', deletion: 'ordered' },
   { table: 'rma_events', deletion: 'ordered' },
   { table: 'rma_cases', deletion: 'ordered', clientKeyed: { by: 'column', column: 'client_id' } },

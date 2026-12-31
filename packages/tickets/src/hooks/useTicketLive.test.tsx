@@ -17,7 +17,7 @@ const createYjsProvider = vi.fn(() => {
   return { provider, ydoc: { destroy: vi.fn() }, destroy };
 });
 
-vi.mock('@alga-psa/ui/editor', () => ({
+vi.mock('@alga-psa/ui/editor/yjs-config', () => ({
   createYjsProvider,
 }));
 

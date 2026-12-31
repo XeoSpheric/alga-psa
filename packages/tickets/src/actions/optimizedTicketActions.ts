@@ -2281,12 +2281,28 @@ async function attachLatestActivityActors(
   }
 }
 
+async function resolveReadableContactIdsForAvatars(
+  trx: Knex.Transaction,
+  user: IUserWithRoles,
+  contactIds: string[],
+): Promise<string[]> {
+  if (contactIds.length === 0) return [];
+  if (user.user_type === 'internal') {
+    return (await hasPermission(user, 'contact', 'read', trx)) ? contactIds : [];
+  }
+  const ownContactId = (user as { contact_id?: string | null }).contact_id;
+  return isClientUserType(user.user_type) && ownContactId && contactIds.includes(ownContactId)
+    ? [ownContactId]
+    : [];
+}
+
 async function enrichTicketListItems(
   trx: Knex.Transaction,
   tenant: string,
+  user: IUserWithRoles,
   ticketListItems: ITicketListItem[]
 ): Promise<TicketListRowsWithMetadata> {
-  // Fetch metadata in parallel: avatar URLs, team avatar URLs, ticket tags
+  // Fetch metadata in parallel on the caller's transaction: avatar URLs, team avatar URLs, ticket tags
   const visibleTicketItems = ticketListItems.filter((ticket: any) => !ticket.__ticket_read_has_redactions);
   const ticketIds = visibleTicketItems
     .map((t: ITicketListItem) => t.ticket_id)
@@ -2323,12 +2339,16 @@ async function enrichTicketListItems(
     }
   });
 
+  const readableContactIds = contactIds.size > 0
+    ? await resolveReadableContactIdsForAvatars(trx, user, Array.from(contactIds))
+    : [];
+
   const [agentAvatarUrlsMap, teamAvatarUrlsMap, ticketTagRows, clientLogoUrlsMap, contactAvatarUrlsMap] = await Promise.all([
     agentUserIds.size > 0
-      ? getEntityImageUrlsBatch('user', Array.from(agentUserIds), tenant)
+      ? getEntityImageUrlsBatch('user', Array.from(agentUserIds), tenant, 'default', trx)
       : Promise.resolve(new Map<string, string | null>()),
     teamIds.size > 0
-      ? getEntityImageUrlsBatch('team', Array.from(teamIds), tenant)
+      ? getEntityImageUrlsBatch('team', Array.from(teamIds), tenant, 'default', trx)
       : Promise.resolve(new Map<string, string | null>()),
     ticketIds.length > 0
       ? tenantDb(trx, tenant)
@@ -2352,10 +2372,10 @@ async function enrichTicketListItems(
           )
       : Promise.resolve([]),
     clientIds.size > 0
-      ? getClientLogoUrlsBatch(Array.from(clientIds), tenant)
+      ? getClientLogoUrlsBatch(Array.from(clientIds), tenant, trx)
       : Promise.resolve(new Map<string, string | null>()),
-    contactIds.size > 0
-      ? getContactAvatarUrlsBatchAction(Array.from(contactIds), tenant)
+    readableContactIds.length > 0
+      ? getEntityImageUrlsBatch('contact', readableContactIds, tenant, 'default', trx)
       : Promise.resolve(new Map<string, string | null>()),
   ]);
 
@@ -2406,6 +2426,20 @@ async function enrichTicketListItems(
   };
 }
 
+type TicketListActionResult = {
+  tickets: ITicketListItem[];
+  totalCount: number;
+  loadedAt: number;
+  metadata: {
+    agentAvatarUrls: Record<string, string | null>;
+    teamAvatarUrls: Record<string, string | null>;
+    ticketTags: Record<string, ITag[]>;
+  };
+  views?: ITicketListViewSummary[];
+  seatResponsibilityOffered?: boolean;
+  seatHandoffDirection?: TicketHandoffDirection;
+};
+
 /**
  * Get tickets for list with page-based pagination
  * This replaces cursor-based pagination with traditional page-based approach
@@ -2416,7 +2450,7 @@ export const getTicketsForList = withAuth(async (
   filters: ITicketListFilters,
   page: number = 1,
   pageSize: number = 10
-): Promise<{ tickets: ITicketListItem[], totalCount: number, loadedAt: number, metadata: { agentAvatarUrls: Record<string, string | null>, teamAvatarUrls: Record<string, string | null>, ticketTags: Record<string, ITag[]> }, views?: ITicketListViewSummary[], seatResponsibilityOffered?: boolean, seatHandoffDirection?: TicketHandoffDirection } | TicketActionError> => {
+): Promise<TicketListActionResult | TicketActionError> => {
   const {knex: db} = await createTenantKnex();
 
   return withTransaction(db, async (trx) => {
@@ -2424,112 +2458,7 @@ export const getTicketsForList = withAuth(async (
       if (!await hasPermission(user, 'ticket', 'read', trx)) {
         throw new Error('Permission denied: Cannot view tickets');
       }
-
-      const validatedFilters = cleanFilterValues(
-        validateData(ticketListFiltersSchema, filters) as ITicketListFilters
-      );
-
-    // Build base query for filtering
-    const { builder: baseQuery, scopedQuery, authorizationContext, listViews } = await openReadableTicketList(trx, tenant, user, validatedFilters);
-
-    let totalCount = 0;
-    let ticketListItems: ITicketListItem[] = [];
-    const normalizedPage = Math.max(1, Number.isFinite(page) ? Math.floor(page) : 1);
-    const normalizedPageSize = Math.max(1, Number.isFinite(pageSize) ? Math.floor(pageSize) : 10);
-    const offset = (normalizedPage - 1) * normalizedPageSize;
-    const scopedBaseQuery = scopedQuery.clone();
-    const authSqlResult = applyTicketReadAuthorizationSql(scopedBaseQuery, trx, tenant, authorizationContext);
-
-    if (authSqlResult.supported) {
-      // The page total is the same count every list view shows (countReadableTickets).
-      const countQuery = countReadableTickets(trx, tenant, { builder: baseQuery, scopedQuery, authorizationContext });
-
-      const pageReadInputsQuery = applyTicketListSort(
-        buildTicketListItemsQuery(trx, tenant, scopedBaseQuery.builder, displayAudienceForUser(user), [], bundleChildReadScope(authorizationContext)),
-        tenant,
-        validatedFilters
-      )
-        .clearSelect()
-        .select(
-          't.ticket_id', 't.entered_by', 't.assigned_to', 't.client_id', 't.contact_name_id',
-          't.board_id', 't.assigned_team_id', 't.contact_group_id', 't.billing_profile_id',
-          trx.raw("jsonb_build_object('watch_list', t.attributes->'watch_list') as attributes")
-        )
-        .limit(normalizedPageSize)
-        .offset(offset);
-
-      const [count, pageReadInputs] = await Promise.all([countQuery, pageReadInputsQuery]);
-      const orderedIds = pageReadInputs.map((row: { ticket_id: string }) => row.ticket_id);
-      const targets = await decideTicketReadTargetsFromRows(trx, authorizationContext, orderedIds, pageReadInputs);
-      const pageTickets = await loadTicketRowsByReadTargets(
-        trx, tenant, scopedBaseQuery.builder, displayAudienceForUser(user), targets, orderedIds, bundleChildReadScope(authorizationContext)
-      );
-      totalCount = count;
-      ticketListItems = readableTicketListItemsForTargets(pageTickets, targets);
-    } else {
-      // The fallback query selects identities only. Authorization inputs are loaded separately, and final
-      // display rows are fetched once per effective redaction set through masked SQL projections.
-      const orderedCandidateIds = await applyTicketListSort(
-        buildTicketListItemsQuery(trx, tenant, baseQuery, displayAudienceForUser(user), [], bundleChildReadScope(authorizationContext)),
-        tenant,
-        validatedFilters
-      ).clearSelect().select('t.ticket_id');
-      const candidateIds: string[] = orderedCandidateIds.map((row: { ticket_id: string }) => row.ticket_id);
-      const targets = await decideTicketReadTargets(trx, tenant, authorizationContext, candidateIds);
-      const allowedIds = new Set(targets.map((target) => target.id));
-      const authorizedIds = candidateIds.filter((id) => allowedIds.has(id));
-      totalCount = authorizedIds.length;
-      const paginatedIds = authorizedIds.slice(
-        (page - 1) * pageSize,
-        (page - 1) * pageSize + pageSize
-      );
-      const pageTargets = targets.filter((target) => paginatedIds.includes(target.id));
-      const pageTickets = await loadTicketRowsByReadTargets(
-        trx, tenant, baseQuery, displayAudienceForUser(user), pageTargets, paginatedIds, bundleChildReadScope(authorizationContext)
-      );
-      ticketListItems = readableTicketListItemsForTargets(pageTickets, pageTargets);
-    }
-
-    const enriched = await enrichTicketListItems(trx, tenant, ticketListItems);
-    const views = await summarizeTicketListViews(trx, tenant, user, validatedFilters, listViews, authorizationContext);
-    // Responsibility column: asked only of a reader a provider offers it to (a tenant the seat shape is not released for resolves to none, with no query).
-    const responsibility = await resolveTicketResponsibility({ tenant, subject: authorizationContext.authorizationSubject });
-    // Bulk handoff: the direction this reader may hand tickets over, and the revision each row's handoff must name.
-    // Offered on the bulk actions' own terms (an internal user who may update tickets), so the list is the one place
-    // that decides the offer: the page's role-permission list is not, since a seat technician's role cannot read it.
-    // Asked only once a provider offers a direction, so a tenant the seat shape is not released for pays nothing.
-    const offeredHandoff = await resolveTicketHandoff({ tenant, subject: authorizationContext.authorizationSubject });
-    const handoff = offeredHandoff && user.user_type === 'internal' && await hasPermission(user, 'ticket', 'update', trx)
-      ? offeredHandoff
-      : null;
-    // One read serves both: the responsibility column and the handoff revisions come from the same statement.
-    const reader = responsibility ?? handoff?.provider ?? null;
-    if (reader) {
-      const states = await reader.readStates(trx, tenant, enriched.tickets.flatMap((ticket) => ticket.ticket_id ? [ticket.ticket_id] : []));
-      const handoffStates = handoff && handoff.provider !== reader
-        ? await handoff.provider.readStates(trx, tenant, enriched.tickets.flatMap((ticket) => ticket.ticket_id ? [ticket.ticket_id] : []))
-        : states;
-      for (const ticket of enriched.tickets) {
-        const id = ticket.ticket_id;
-        if (responsibility) ticket.seat_responsibility = (id && states.get(id)?.responsibility) || null;
-        const state = id ? handoffStates.get(id) : undefined;
-        if (handoff && state) {
-          ticket.seat_responsibility ??= state.responsibility;
-          ticket.seat_responsibility_revision = state.revision;
-        }
-      }
-    }
-    return {
-      tickets: enriched.tickets,
-      totalCount,
-      // Classification starts at query completion, so an event during a slow
-      // request is either represented by this snapshot or remains pending.
-      loadedAt: Date.now(),
-      metadata: enriched.metadata,
-      ...(views ? { views } : {}),
-      ...(responsibility ? { seatResponsibilityOffered: true } : {}),
-      ...(handoff ? { seatHandoffDirection: handoff.direction } : {}),
-    };
+      return await loadTicketsForListInTrx(trx, user as IUserWithRoles, tenant, filters, page, pageSize);
     } catch (error) {
       const expected = ticketListActionErrorFrom(error);
       if (expected) {
@@ -2540,6 +2469,124 @@ export const getTicketsForList = withAuth(async (
     }
   });
 });
+
+async function loadTicketsForListInTrx(
+  trx: Knex.Transaction,
+  user: IUserWithRoles,
+  tenant: string,
+  filters: ITicketListFilters,
+  page: number = 1,
+  pageSize: number = 10,
+): Promise<TicketListActionResult> {
+  const validatedFilters = cleanFilterValues(
+    validateData(ticketListFiltersSchema, filters) as ITicketListFilters
+  );
+
+  // Build base query for filtering
+  const { builder: baseQuery, scopedQuery, authorizationContext, listViews } = await openReadableTicketList(trx, tenant, user, validatedFilters);
+
+  let totalCount = 0;
+  let ticketListItems: ITicketListItem[] = [];
+  const normalizedPage = Math.max(1, Number.isFinite(page) ? Math.floor(page) : 1);
+  const normalizedPageSize = Math.max(1, Number.isFinite(pageSize) ? Math.floor(pageSize) : 10);
+  const offset = (normalizedPage - 1) * normalizedPageSize;
+  const scopedBaseQuery = scopedQuery.clone();
+  const authSqlResult = applyTicketReadAuthorizationSql(scopedBaseQuery, trx, tenant, authorizationContext);
+
+  if (authSqlResult.supported) {
+    // The page total is the same count every list view shows (countReadableTickets).
+    const countQuery = countReadableTickets(trx, tenant, { builder: baseQuery, scopedQuery, authorizationContext });
+
+    // Sort directly on the filtered base query: none of the supported sort keys
+    // reference bundleStats (bs) or additionalAgents (ags), so omitting the full
+    // projection joins here avoids two tenant-wide GROUP BY aggregations on every page.
+    const pageReadInputsQuery = applyTicketListSort(
+      scopedBaseQuery.builder.clone(),
+      tenant,
+      validatedFilters
+    )
+      .clearSelect()
+      .select(
+        't.ticket_id', 't.entered_by', 't.assigned_to', 't.client_id', 't.contact_name_id',
+        't.board_id', 't.assigned_team_id', 't.contact_group_id', 't.billing_profile_id',
+        trx.raw("jsonb_build_object('watch_list', t.attributes->'watch_list') as attributes")
+      )
+      .limit(normalizedPageSize)
+      .offset(offset);
+
+    const [count, pageReadInputs] = await Promise.all([countQuery, pageReadInputsQuery]);
+    const orderedIds = pageReadInputs.map((row: { ticket_id: string }) => row.ticket_id);
+    const targets = await decideTicketReadTargetsFromRows(trx, authorizationContext, orderedIds, pageReadInputs);
+    const pageTickets = await loadTicketRowsByReadTargets(
+      trx, tenant, scopedBaseQuery.builder, displayAudienceForUser(user), targets, orderedIds, bundleChildReadScope(authorizationContext)
+    );
+    totalCount = count;
+    ticketListItems = readableTicketListItemsForTargets(pageTickets, targets);
+  } else {
+    // The fallback query selects identities only. Authorization inputs are loaded separately, and final
+    // display rows are fetched once per effective redaction set through masked SQL projections.
+    const orderedCandidateIds = await applyTicketListSort(
+      baseQuery.clone(),
+      tenant,
+      validatedFilters
+    ).clearSelect().select('t.ticket_id');
+    const candidateIds: string[] = orderedCandidateIds.map((row: { ticket_id: string }) => row.ticket_id);
+    const targets = await decideTicketReadTargets(trx, tenant, authorizationContext, candidateIds);
+    const allowedIds = new Set(targets.map((target) => target.id));
+    const authorizedIds = candidateIds.filter((id) => allowedIds.has(id));
+    totalCount = authorizedIds.length;
+    const paginatedIds = authorizedIds.slice(
+      (page - 1) * pageSize,
+      (page - 1) * pageSize + pageSize
+    );
+    const pageTargets = targets.filter((target) => paginatedIds.includes(target.id));
+    const pageTickets = await loadTicketRowsByReadTargets(
+      trx, tenant, baseQuery, displayAudienceForUser(user), pageTargets, paginatedIds, bundleChildReadScope(authorizationContext)
+    );
+    ticketListItems = readableTicketListItemsForTargets(pageTickets, pageTargets);
+  }
+
+  const enriched = await enrichTicketListItems(trx, tenant, user, ticketListItems);
+  const views = await summarizeTicketListViews(trx, tenant, user, validatedFilters, listViews, authorizationContext);
+  // Responsibility column: asked only of a reader a provider offers it to (a tenant the seat shape is not released for resolves to none, with no query).
+  const responsibility = await resolveTicketResponsibility({ tenant, subject: authorizationContext.authorizationSubject });
+  // Bulk handoff: the direction this reader may hand tickets over, and the revision each row's handoff must name.
+  // Offered on the bulk actions' own terms (an internal user who may update tickets), so the list is the one place
+  // that decides the offer: the page's role-permission list is not, since a seat technician's role cannot read it.
+  // Asked only once a provider offers a direction, so a tenant the seat shape is not released for pays nothing.
+  const offeredHandoff = await resolveTicketHandoff({ tenant, subject: authorizationContext.authorizationSubject });
+  const handoff = offeredHandoff && user.user_type === 'internal' && await hasPermission(user, 'ticket', 'update', trx)
+    ? offeredHandoff
+    : null;
+  // One read serves both: the responsibility column and the handoff revisions come from the same statement.
+  const reader = responsibility ?? handoff?.provider ?? null;
+  if (reader) {
+    const states = await reader.readStates(trx, tenant, enriched.tickets.flatMap((ticket) => ticket.ticket_id ? [ticket.ticket_id] : []));
+    const handoffStates = handoff && handoff.provider !== reader
+      ? await handoff.provider.readStates(trx, tenant, enriched.tickets.flatMap((ticket) => ticket.ticket_id ? [ticket.ticket_id] : []))
+      : states;
+    for (const ticket of enriched.tickets) {
+      const id = ticket.ticket_id;
+      if (responsibility) ticket.seat_responsibility = (id && states.get(id)?.responsibility) || null;
+      const state = id ? handoffStates.get(id) : undefined;
+      if (handoff && state) {
+        ticket.seat_responsibility ??= state.responsibility;
+        ticket.seat_responsibility_revision = state.revision;
+      }
+    }
+  }
+  return {
+    tickets: enriched.tickets,
+    totalCount,
+    // Classification starts at query completion, so an event during a slow
+    // request is either represented by this snapshot or remains pending.
+    loadedAt: Date.now(),
+    metadata: enriched.metadata,
+    ...(views ? { views } : {}),
+    ...(responsibility ? { seatResponsibilityOffered: true } : {}),
+    ...(handoff ? { seatHandoffDirection: handoff.direction } : {}),
+  };
+}
 
 /**
  * Get all ticket IDs matching the current filters (no pagination).
@@ -2760,7 +2807,7 @@ export const loadTicketListItemsByIds = withAuth(async (
       const ordered = await loadTicketRowsByReadTargets(
         trx, tenant, effectiveBase, displayAudienceForUser(user), targets, requestedIds, bundleChildReadScope(authorizationContext)
       );
-      return enrichTicketListItems(trx, tenant, readableTicketListItemsForTargets(ordered, targets));
+      return enrichTicketListItems(trx, tenant, user as IUserWithRoles, readableTicketListItemsForTargets(ordered, targets));
     } catch (error) {
       const expected = ticketListActionErrorFrom(error);
       if (expected) {
@@ -2851,185 +2898,7 @@ export const getTicketFormOptions = withAuth(async (user, { tenant }) => {
       if (!await hasPermission(user, 'ticket', 'read', trx)) {
         throw new Error('Permission denied: Cannot view ticket options');
       }
-      if (!isMspPrincipalUserType(user.user_type)) {
-        throw new Error('Permission denied: Ticket form options are available to MSP principals only');
-      }
-
-      // A seat technician is offered only the technicians of their own client, never an MSP user.
-      const seatAssigneeAudience = await resolveSeatAssigneeAudience(trx, tenant, user);
-
-      // Fetch all options in parallel
-      const scopedDb = tenantDb(trx, tenant);
-      const ticketTagMappingsQuery = scopedDb.table('tag_mappings as tm')
-        .select(trx.raw('1'))
-        .whereRaw('?? = ??', ['tm.tag_id', 'td.tag_id']);
-      scopedDb.tenantWhereColumn(ticketTagMappingsQuery, 'tm.tenant', 'td.tenant');
-      // Tag text is offered only from tickets the caller may read: for a narrowed caller a mapping counts only
-      // when its ticket passes the ticket list's own read narrowing (joined, never filtered after the fetch).
-      // An unrestricted caller's query is unchanged.
-      const readableTickets = await createTicketReadScope(trx, tenant, user as IUserWithRoles);
-      if (readableTickets.narrowed) {
-        scopedDb.tenantJoin(ticketTagMappingsQuery, 'tickets as t', 'tm.tagged_id', 't.ticket_id');
-        ticketTagMappingsQuery.where('tm.tagged_type', 'ticket');
-        readableTickets.apply(ticketTagMappingsQuery, 't');
-      }
-
-      const seatPeople = await projectedPeopleForCaller(trx, tenant, user, { kinds: ['msp_staff', 'client_technician'] });
-      const seatAssignees = seatPeople ? projectedUsers(seatPeople) : null;
-
-      // The filters offer the boards the caller may READ (Add Ticket and an existing ticket's destination ask the
-      // authorization layer for their own operation). Statuses and categories belong to a board, so they follow it.
-      const readableBoardIds = await resolveOperationBoardIds(trx, { tenant, user: user as IUserWithRoles, action: 'read' });
-      const onReadableBoards = <Q extends Knex.QueryBuilder>(query: Q, column: string = 'board_id'): Q =>
-        (readableBoardIds === null ? query : query.whereIn(column, readableBoardIds)) as Q;
-
-      const [[statuses, priorities, boards, categories], users, tags] = await Promise.all([
-        ticketReferenceData(trx, tenant, 'filters', readableBoardIds, () => Promise.all([
-          onReadableBoards(tenantScopedTable(trx, 'statuses', tenant)
-            .select('status_id', 'name', 'is_closed', 'board_id')
-            .where({
-              status_type: 'ticket'
-            }))
-            .orderBy('order_number', 'asc')
-            .orderBy('name', 'asc'),
-
-          // Fetch only tenant-specific ticket priorities (includes ITIL ones copied to tenant)
-          tenantScopedTable(trx, 'priorities', tenant)
-            .select('priority_id', 'priority_name', 'color')
-            .where({ item_type: 'ticket' })
-            .orderBy('order_number', 'asc')
-            .orderBy('priority_name', 'asc'),
-
-          onReadableBoards(tenantScopedTable(trx, 'boards', tenant), 'board_id')
-            .orderBy('board_name', 'asc'),
-
-          // Every category of the boards the caller may read: this list is rendered on the all-boards
-          // tab and on a single board's tab alike. R9 keeps one entry per standard category, whichever
-          // board's copy it is, and the aliases let a stored filter holding another board's copy be
-          // translated rather than dropped.
-          onReadableBoards(tenantScopedTable(trx, 'categories', tenant))
-            .orderBy('display_order', 'asc')
-            .orderBy('category_name', 'asc')
-            .then(async (rows) => standardCategoryFilterOptions(
-              await attachRetainedCategoryFilterIds(trx, tenant, rows as ITicketCategory[])
-            )),
-        ])),
-
-        // Assignee and user options are internal staff only: a portal (client) user is never a valid assignee,
-        // for any client, whoever is asking. A seat technician is offered the people projection instead of the
-        // tenant's staff (MSP staff by name only, and the technicians of their own client).
-        seatAssignees
-          ? seatAssignees.map((person) => projectedPersonToUser(person, tenant))
-          : restrictToSeatAudience(
-            tenantScopedTable(trx, 'users', tenant)
-              .where('user_type', 'internal')
-              .select(...USER_RESPONSE_FIELD_NAMES),
-            seatAssigneeAudience
-          ).orderBy('first_name', 'asc'),
-
-        // Fetch all unique tags for tickets (with colors, filtering orphans)
-        // Use DISTINCT ON for deduplication by tag_text (PostgreSQL-specific but works with Citus)
-        scopedDb.table('tag_definitions as td')
-          .distinctOn('td.tag_text')
-          .select('td.tag_id', 'td.tag_text', 'td.background_color', 'td.text_color')
-          .where('td.tagged_type', 'ticket')
-          .whereExists(ticketTagMappingsQuery)
-          .orderBy('td.tag_text', 'asc')
-          .orderBy('td.created_at', 'asc')
-      ]);
-
-      // The pickers get the narrow user DTO (no credentials, contact details or directory metadata), marked
-      // for assignability so a seat technician's assignee controls still offer only its own client's technicians.
-      const safeUsers: TicketFormUserOption[] = markAssignableAgents(
-        (users as Array<Record<string, unknown>>).map((row) => toTicketFormUserOption(row)),
-        seatAssigneeAudience
-      );
-
-      // Contact and client tag definitions for the Requester tags / Client tags filters. A definition
-      // is listed when it has a mapping or something refers to it (tag_references), so a referenced tag
-      // (e.g. VIP under a display rule) stays selectable after its last mapping is removed.
-      const partyTagMappings = scopedDb.table('tag_mappings as tm')
-        .select(trx.raw('1'))
-        .whereRaw('?? = ??', ['tm.tag_id', 'td.tag_id']);
-      scopedDb.tenantWhereColumn(partyTagMappings, 'tm.tenant', 'td.tenant');
-      const partyTagRules = scopedDb.table('tag_references as tr')
-        .select(trx.raw('1'))
-        .whereRaw('?? = ??', ['tr.tag_id', 'td.tag_id']);
-      scopedDb.tenantWhereColumn(partyTagRules, 'tr.tenant', 'td.tenant');
-      const partyTagRows = await scopedDb.table('tag_definitions as td')
-        .select('td.tag_id', 'td.tag_text', 'td.tagged_type', 'td.background_color', 'td.text_color')
-        .whereIn('td.tagged_type', ['contact', 'client'])
-        .where((builder) => builder.whereExists(partyTagMappings).orWhereExists(partyTagRules))
-        .orderBy('td.tag_text', 'asc')
-        .orderBy('td.created_at', 'asc');
-      const toPartyTag = (row: any) => ({
-        tag_id: row.tag_id,
-        tag_text: row.tag_text,
-        tagged_id: '',
-        tagged_type: row.tagged_type as 'contact' | 'client',
-        tenant: tenant,
-        background_color: row.background_color,
-        text_color: row.text_color,
-      });
-      const contactTagDefinitions = partyTagRows.filter((row: any) => row.tagged_type === 'contact').map(toPartyTag);
-      const clientTagDefinitions = partyTagRows.filter((row: any) => row.tagged_type === 'client').map(toPartyTag);
-
-      // Format options for dropdowns
-      const statusOptions = [
-        { value: TICKET_STATUS_FILTER_OPEN, label: 'All open statuses' },
-        { value: TICKET_STATUS_FILTER_ALL, label: 'All statuses' },
-        ...statuses.map((status: any) => ({
-          value: status.status_id,
-          label: status.name || "",
-          className: status.is_closed ? 'bg-gray-200 text-gray-600' : undefined,
-          statusName: status.name || "",
-          boardId: status.board_id || null,
-          isClosed: Boolean(status.is_closed),
-        }))
-      ];
-
-      const priorityOptions = [
-        { value: 'all', label: 'All priorities' },
-        ...priorities.map((priority: any) => ({
-          value: priority.priority_id,
-          label: priority.priority_name,
-          color: priority.color
-        }))
-      ];
-
-      const boardOptions: IBoard[] = boards.filter((board: IBoard) => board.board_id !== undefined);
-
-      const agentOptions = users.map((user: any) => ({
-        value: user.user_id,
-        label: `${user.first_name} ${user.last_name}`
-      }));
-
-      // Use tenant categories directly (includes ITIL ones if copied)
-
-      return {
-        statusOptions,
-        priorityOptions,
-        boardOptions,
-        agentOptions,
-        categories: categories.categories,
-        categoryAliases: categories.aliases,
-        // Keep historical selections as ids: the SQL predicate matches both their exact row
-        // (if retained as a custom category) and the surviving standard copies. They are not
-        // label aliases and must not turn a custom category into a standard display row.
-        retainedCategoryIds: Object.keys(categories.retainedAliases),
-      users: safeUsers,
-        contactTagDefinitions,
-        clientTagDefinitions,
-        tags: (tags || []).map((tag: any) => ({
-          tag_id: tag.tag_id,
-          tag_text: tag.tag_text,
-          tagged_id: '',
-          tagged_type: 'ticket' as const,
-          tenant: tenant,
-          background_color: tag.background_color,
-          text_color: tag.text_color
-        }))
-      };
+      return await loadTicketFormOptionsInTrx(trx, user as IUserWithRoles, tenant);
     } catch (error) {
       const expected = ticketActionErrorFrom(error);
       if (expected) {
@@ -3040,6 +2909,192 @@ export const getTicketFormOptions = withAuth(async (user, { tenant }) => {
     }
   });
 });
+
+async function loadTicketFormOptionsInTrx(
+  trx: Knex.Transaction,
+  user: IUserWithRoles,
+  tenant: string,
+) {
+  if (!isMspPrincipalUserType(user.user_type)) {
+    throw new Error('Permission denied: Ticket form options are available to MSP principals only');
+  }
+
+  // A seat technician is offered only the technicians of their own client, never an MSP user.
+  const seatAssigneeAudience = await resolveSeatAssigneeAudience(trx, tenant, user);
+
+  // Fetch all options in parallel
+  const scopedDb = tenantDb(trx, tenant);
+  const ticketTagMappingsQuery = scopedDb.table('tag_mappings as tm')
+    .select(trx.raw('1'))
+    .whereRaw('?? = ??', ['tm.tag_id', 'td.tag_id']);
+  scopedDb.tenantWhereColumn(ticketTagMappingsQuery, 'tm.tenant', 'td.tenant');
+  // Tag text is offered only from tickets the caller may read: for a narrowed caller a mapping counts only
+  // when its ticket passes the ticket list's own read narrowing (joined, never filtered after the fetch).
+  // An unrestricted caller's query is unchanged.
+  const readableTickets = await createTicketReadScope(trx, tenant, user as IUserWithRoles);
+  if (readableTickets.narrowed) {
+    scopedDb.tenantJoin(ticketTagMappingsQuery, 'tickets as t', 'tm.tagged_id', 't.ticket_id');
+    ticketTagMappingsQuery.where('tm.tagged_type', 'ticket');
+    readableTickets.apply(ticketTagMappingsQuery, 't');
+  }
+
+  const seatPeople = await projectedPeopleForCaller(trx, tenant, user, { kinds: ['msp_staff', 'client_technician'] });
+  const seatAssignees = seatPeople ? projectedUsers(seatPeople) : null;
+
+  // The filters offer the boards the caller may READ (Add Ticket and an existing ticket's destination ask the
+  // authorization layer for their own operation). Statuses and categories belong to a board, so they follow it.
+  const readableBoardIds = await resolveOperationBoardIds(trx, { tenant, user: user as IUserWithRoles, action: 'read' });
+  const onReadableBoards = <Q extends Knex.QueryBuilder>(query: Q, column: string = 'board_id'): Q =>
+    (readableBoardIds === null ? query : query.whereIn(column, readableBoardIds)) as Q;
+
+  const [[statuses, priorities, boards, categories], users, tags] = await Promise.all([
+    ticketReferenceData(trx, tenant, 'filters', readableBoardIds, () => Promise.all([
+      onReadableBoards(tenantScopedTable(trx, 'statuses', tenant)
+        .select('status_id', 'name', 'is_closed', 'board_id')
+        .where({
+          status_type: 'ticket'
+        }))
+        .orderBy('order_number', 'asc')
+        .orderBy('name', 'asc'),
+
+      // Fetch only tenant-specific ticket priorities (includes ITIL ones copied to tenant)
+      tenantScopedTable(trx, 'priorities', tenant)
+        .select('priority_id', 'priority_name', 'color')
+        .where({ item_type: 'ticket' })
+        .orderBy('order_number', 'asc')
+        .orderBy('priority_name', 'asc'),
+
+      onReadableBoards(tenantScopedTable(trx, 'boards', tenant), 'board_id')
+        .orderBy('board_name', 'asc'),
+
+      // Every category of the boards the caller may read: this list is rendered on the all-boards
+      // tab and on a single board's tab alike. R9 keeps one entry per standard category, whichever
+      // board's copy it is, and the aliases let a stored filter holding another board's copy be
+      // translated rather than dropped.
+      onReadableBoards(tenantScopedTable(trx, 'categories', tenant))
+        .orderBy('display_order', 'asc')
+        .orderBy('category_name', 'asc')
+        .then(async (rows) => standardCategoryFilterOptions(
+          await attachRetainedCategoryFilterIds(trx, tenant, rows as ITicketCategory[])
+        )),
+    ])),
+
+    // Assignee and user options are internal staff only: a portal (client) user is never a valid assignee,
+    // for any client, whoever is asking. A seat technician is offered the people projection instead of the
+    // tenant's staff (MSP staff by name only, and the technicians of their own client).
+    seatAssignees
+      ? seatAssignees.map((person) => projectedPersonToUser(person, tenant))
+      : restrictToSeatAudience(
+        tenantScopedTable(trx, 'users', tenant)
+          .where('user_type', 'internal')
+          .select(...USER_RESPONSE_FIELD_NAMES),
+        seatAssigneeAudience
+      ).orderBy('first_name', 'asc'),
+
+    // Fetch all unique tags for tickets (with colors, filtering orphans)
+    // Use DISTINCT ON for deduplication by tag_text (PostgreSQL-specific but works with Citus)
+    scopedDb.table('tag_definitions as td')
+      .distinctOn('td.tag_text')
+      .select('td.tag_id', 'td.tag_text', 'td.background_color', 'td.text_color')
+      .where('td.tagged_type', 'ticket')
+      .whereExists(ticketTagMappingsQuery)
+      .orderBy('td.tag_text', 'asc')
+      .orderBy('td.created_at', 'asc')
+  ]);
+
+  // The pickers get the narrow user DTO (no credentials, contact details or directory metadata), marked
+  // for assignability so a seat technician's assignee controls still offer only its own client's technicians.
+  const safeUsers: TicketFormUserOption[] = markAssignableAgents(
+    (users as Array<Record<string, unknown>>).map((row) => toTicketFormUserOption(row)),
+    seatAssigneeAudience
+  );
+
+  // Contact and client tag definitions for the Requester tags / Client tags filters. A definition
+  // is listed when it has a mapping or something refers to it (tag_references), so a referenced tag
+  // (e.g. VIP under a display rule) stays selectable after its last mapping is removed.
+  const partyTagMappings = scopedDb.table('tag_mappings as tm')
+    .select(trx.raw('1'))
+    .whereRaw('?? = ??', ['tm.tag_id', 'td.tag_id']);
+  scopedDb.tenantWhereColumn(partyTagMappings, 'tm.tenant', 'td.tenant');
+  const partyTagRules = scopedDb.table('tag_references as tr')
+    .select(trx.raw('1'))
+    .whereRaw('?? = ??', ['tr.tag_id', 'td.tag_id']);
+  scopedDb.tenantWhereColumn(partyTagRules, 'tr.tenant', 'td.tenant');
+  const partyTagRows = await scopedDb.table('tag_definitions as td')
+    .select('td.tag_id', 'td.tag_text', 'td.tagged_type', 'td.background_color', 'td.text_color')
+    .whereIn('td.tagged_type', ['contact', 'client'])
+    .where((builder) => builder.whereExists(partyTagMappings).orWhereExists(partyTagRules))
+    .orderBy('td.tag_text', 'asc')
+    .orderBy('td.created_at', 'asc');
+  const toPartyTag = (row: any) => ({
+    tag_id: row.tag_id,
+    tag_text: row.tag_text,
+    tagged_id: '',
+    tagged_type: row.tagged_type as 'contact' | 'client',
+    tenant: tenant,
+    background_color: row.background_color,
+    text_color: row.text_color,
+  });
+  const contactTagDefinitions = partyTagRows.filter((row: any) => row.tagged_type === 'contact').map(toPartyTag);
+  const clientTagDefinitions = partyTagRows.filter((row: any) => row.tagged_type === 'client').map(toPartyTag);
+
+  // Format options for dropdowns
+  const statusOptions = [
+    { value: TICKET_STATUS_FILTER_OPEN, label: 'All open statuses' },
+    { value: TICKET_STATUS_FILTER_ALL, label: 'All statuses' },
+    ...statuses.map((status: any) => ({
+      value: status.status_id,
+      label: status.name || "",
+      className: status.is_closed ? 'bg-gray-200 text-gray-600' : undefined,
+      statusName: status.name || "",
+      boardId: status.board_id || null,
+      isClosed: Boolean(status.is_closed),
+    }))
+  ];
+
+  const priorityOptions = [
+    { value: 'all', label: 'All priorities' },
+    ...priorities.map((priority: any) => ({
+      value: priority.priority_id,
+      label: priority.priority_name,
+      color: priority.color
+    }))
+  ];
+
+  const boardOptions: IBoard[] = boards.filter((board: IBoard) => board.board_id !== undefined);
+
+  const agentOptions = users.map((user: any) => ({
+    value: user.user_id,
+    label: `${user.first_name} ${user.last_name}`
+  }));
+
+  // Use tenant categories directly (includes ITIL ones if copied)
+
+  return {
+    statusOptions,
+    priorityOptions,
+    boardOptions,
+    agentOptions,
+    categories: categories.categories,
+    categoryAliases: categories.aliases,
+    // Keep historical selections as ids: the SQL predicate matches both their exact row
+    // (if retained as a custom category) and the surviving standard copies. They are not
+    // label aliases and must not turn a custom category into a standard display row.
+    retainedCategoryIds: Object.keys(categories.retainedAliases),
+    users: safeUsers,
+    contactTagDefinitions,
+    clientTagDefinitions,
+    tags: (tags || []).map((tag: any) => ({
+      tag_id: tag.tag_id,
+      tag_text: tag.tag_text,
+      tagged_id: '',
+      tagged_type: 'ticket' as const,
+      tenant: tenant,
+      background_color: tag.background_color,
+      text_color: tag.text_color
+    }))
+  };
+}
 
 /**
  * Update ticket with proper caching
@@ -4540,6 +4595,7 @@ export async function addTicketCommentWithCacheForCurrentUser(
 /**
  * Get consolidated data for the ticket list page including filter options and tickets
  * This reduces multiple network calls by fetching all related data in a single server action
+ * and on a single database transaction (avoiding nested transactions / pool exhaustion).
  */
 export const getConsolidatedTicketListData = withAuth(async (
   user,
@@ -4560,18 +4616,10 @@ export const getConsolidatedTicketListData = withAuth(async (
       }
 
       try {
-        // Fetch filter options and tickets in parallel
-        const [formOptions, ticketsData] = await Promise.all([
-          getTicketFormOptions(),
-          getTicketsForList(filters, page, pageSize)
-        ]);
-
-        if (isTicketActionError(formOptions)) {
-          return formOptions;
-        }
-        if (isTicketActionError(ticketsData)) {
-          return ticketsData;
-        }
+        // Share the single transaction connection across form options and list rows
+        // (previously opening 3 nested transactions + outside avatar connections).
+        const formOptions = await loadTicketFormOptionsInTrx(trx, user as IUserWithRoles, tenant);
+        const ticketsData = await loadTicketsForListInTrx(trx, user as IUserWithRoles, tenant, filters, page, pageSize);
 
         // Return consolidated data
         return {
@@ -4621,12 +4669,7 @@ export const fetchTicketsWithPagination = withAuth(async (
         throw new Error('Permission denied: Cannot view tickets');
       }
 
-      const result = await getTicketsForList(filters, page, pageSize);
-      if (isTicketActionError(result)) {
-        return result;
-      }
-
-      return result;
+      return await loadTicketsForListInTrx(trx, user as IUserWithRoles, tenant, filters, page, pageSize);
     } catch (error) {
       const expected = ticketListActionErrorFrom(error);
       if (expected) {
@@ -4750,7 +4793,7 @@ export const fetchBundleChildrenForMaster = withAuth(async (
 
       // Same enrichment as the list page: avatars, logos, ticket tags and chip tags, so an expanded
       // bundle child renders exactly like a top-level row.
-      return enrichTicketListItems(trx, tenant, mapped);
+      return enrichTicketListItems(trx, tenant, user as IUserWithRoles, mapped);
     } catch (error) {
       const expected = ticketListActionErrorFrom(error);
       if (expected) {

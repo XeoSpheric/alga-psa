@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
+import { BlockNoteMantineTheme } from './BlockNoteMantineTheme';
 import './blocknote-styles.css';
 import {
   BlockNoteSchema,
@@ -617,6 +618,7 @@ function RichTextViewerInternal({
   return (
     <div className={`w-full min-w-0 ${className} ${styles.forceTextBreak}`}>
       <div className="w-full rounded-lg overflow-auto min-w-0">
+        <BlockNoteMantineTheme>
         <BlockNoteView
           key={shouldRemount ? contentKey : 'stable'}
           editor={editor}
@@ -631,6 +633,7 @@ function RichTextViewerInternal({
             maxWidth: '100%',
           }}
         />
+        </BlockNoteMantineTheme>
       </div>
     </div>
   );

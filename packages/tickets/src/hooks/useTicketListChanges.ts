@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from 'react';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
-import { createYjsProvider } from '@alga-psa/ui/editor';
 import type { TicketListChange } from '../lib/listChangeFilters';
 
 async function fetchTicketChangeToken(): Promise<string> {
@@ -88,6 +87,8 @@ export function useTicketListChanges(tenantId: string | undefined, onChange: (ev
     };
 
     const open = async () => {
+      if (disposed) return;
+      const { createYjsProvider } = await import('@alga-psa/ui/editor/yjs-config');
       if (disposed) return;
       const connection = createYjsProvider(`tenant:${tenantId}:ticket-changes`, {
         token: fetchTicketChangeToken,

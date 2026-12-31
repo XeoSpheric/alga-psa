@@ -94,6 +94,10 @@ vi.mock('react-i18next', () => {
   };
   return { useTranslation: () => value };
 });
+vi.mock('@alga-psa/ui/context/DrawerContext', () => {
+  const drawer = { openDrawer: () => undefined, closeDrawer: () => undefined, replaceDrawer: () => undefined };
+  return { useDrawer: () => drawer };
+});
 vi.mock('@alga-psa/ui', () => {
   const drawer = { openDrawer: () => undefined, closeDrawer: () => undefined, replaceDrawer: () => undefined };
   return { useDrawer: () => drawer };

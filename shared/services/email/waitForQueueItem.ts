@@ -40,6 +40,9 @@ export async function waitForQueueItem(
       reader = isolated as unknown as RedisClientType;
       await reader.blMove(queueKey, queueKey, 'RIGHT', 'RIGHT', timeoutMs / 1000);
     });
+    // Prevent an unhandled rejection if `expired` wins the race and disconnecting
+    // `reader` below causes `blMove` to reject asynchronously.
+    wait.catch(() => undefined);
     // A socket that drops mid-block can leave the command pending forever.
     const expired = new Promise<never>((_resolve, reject) => {
       hardTimeout = setTimeout(

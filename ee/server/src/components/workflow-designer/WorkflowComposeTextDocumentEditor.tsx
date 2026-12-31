@@ -16,6 +16,7 @@ import {
   useCreateBlockNote,
 } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
+import { BlockNoteMantineTheme } from '@alga-psa/ui/editor/BlockNoteMantineTheme';
 import {
   BlockNoteSchema,
   createHeadingBlockSpec,
@@ -162,6 +163,7 @@ export const WorkflowComposeTextDocumentEditor = forwardRef<
   return (
     <div className="space-y-2">
       <div className="rounded-md border border-gray-200 bg-white">
+        <BlockNoteMantineTheme colorScheme="light">
         <BlockNoteView
           editor={editor}
           editable={!disabled}
@@ -180,6 +182,7 @@ export const WorkflowComposeTextDocumentEditor = forwardRef<
           </div>
           <BlockNoteViewEditor />
         </BlockNoteView>
+        </BlockNoteMantineTheme>
       </div>
       <p className="text-xs text-gray-500">
         {t('composeText.referenceHint', {

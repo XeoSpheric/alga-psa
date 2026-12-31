@@ -31,7 +31,7 @@ const createYjsProvider = vi.fn((_room: string, options: any) => {
   providers.push({ handlers, provider, token: options.token, websocketProvider, ydoc, destroy });
   return { provider, ydoc, destroy };
 });
-vi.mock('@alga-psa/ui/editor', () => ({ createYjsProvider }));
+vi.mock('@alga-psa/ui/editor/yjs-config', () => ({ createYjsProvider }));
 
 async function flush() { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
 

@@ -8,8 +8,9 @@ import UserAvatar from '@alga-psa/ui/components/UserAvatar';
 import TeamAvatar from '@alga-psa/ui/components/TeamAvatar';
 import EntityChip from '@alga-psa/ui/components/EntityChip';
 import { ChevronDown, ChevronRight, Users } from 'lucide-react';
-import { getUserTimeZone } from '@alga-psa/core';
 import type { CountryDateFormat } from '@alga-psa/core/i18n/countryDateFormat';
+
+const getUserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 import { ResponseStateBadge } from '@alga-psa/ui/components/tickets/ResponseStateBadge';
 import type { SlaTimerStatus } from '@alga-psa/types';
 import {

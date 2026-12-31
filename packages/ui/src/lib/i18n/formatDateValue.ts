@@ -106,6 +106,7 @@ function applyCountryOrder(
 // A calendar date always has an explicit UTC zone. Never pin the host's
 // implicit zone in a long-lived page when the viewer changes time zones.
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const asciiCalendarLocales = new Map<string, boolean>();
 
 function dateFormatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   if (!options.timeZone) return new Intl.DateTimeFormat(locale, options);
@@ -113,9 +114,43 @@ function dateFormatter(locale: string, options: Intl.DateTimeFormatOptions): Int
   const cached = dateFormats.get(key);
   if (cached) return cached;
   const formatter = new Intl.DateTimeFormat(locale, options);
-  if (dateFormats.size >= 64) dateFormats.clear();
+  if (dateFormats.size >= 64) {
+    const oldest = dateFormats.keys().next().value;
+    if (oldest !== undefined) dateFormats.delete(oldest);
+  }
   dateFormats.set(key, formatter);
   return formatter;
+}
+
+function usesPlainAsciiDateParts(locale: string, hour12: boolean): boolean {
+  const key = `${locale}|${hour12 ? '1' : '0'}`;
+  const cached = asciiCalendarLocales.get(key);
+  if (cached !== undefined) return cached;
+  let plain = false;
+  try {
+    const parts = dateFormatter(locale, { hour12, timeZone: 'UTC' }).formatToParts(new Date(Date.UTC(2026, 9, 25)));
+    let dateParts = 0;
+    let first = -1;
+    let last = -1;
+    let allAscii = true;
+    for (let i = 0; i < parts.length; i++) {
+      if (DATE_PART_TYPES.has(parts[i].type)) {
+        if (first === -1) first = i;
+        last = i;
+        dateParts++;
+        if (!/^\d+$/.test(parts[i].value)) allAscii = false;
+      }
+    }
+    plain = dateParts === 3 && allAscii && first === 0 && last === parts.length - 1;
+  } catch {
+    plain = false;
+  }
+  if (asciiCalendarLocales.size >= 64) {
+    const oldest = asciiCalendarLocales.keys().next().value;
+    if (oldest !== undefined) asciiCalendarLocales.delete(oldest);
+  }
+  asciiCalendarLocales.set(key, plain);
+  return plain;
 }
 
 function formatWithCountry(
@@ -143,6 +178,16 @@ export function formatDateValue(
   dateFormat: CountryDateFormat = SYSTEM_DATE_FORMAT,
 ): string {
   if (isDateOnlyString(date)) {
+    // Fast path for default calendar dates on ASCII-numeral locales: avoids Date
+    // allocation and ICU formatToParts() while producing byte-identical output.
+    if (!options && usesPlainAsciiDateParts(locale, dateFormat.hour12)) {
+      const year = date.slice(0, 4);
+      const month = date.slice(5, 7);
+      const day = date.slice(8, 10);
+      const o = dateFormat.order;
+      const pick = (p: DateFieldPart) => (p === 'day' ? day : p === 'month' ? month : year);
+      return `${pick(o[0])}${dateFormat.separator}${pick(o[1])}${dateFormat.separator}${pick(o[2])}`;
+    }
     const [year, month, day] = date.split('-').map(Number);
     // Force UTC AFTER spreading options: any caller-supplied timeZone would
     // reintroduce the day shift, and a timezone is meaningless for a value

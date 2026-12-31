@@ -1113,9 +1113,10 @@ export default function TicketingDashboardContainer({
       setStoredActiveBoard('');
     }
 
-    // Debounce the fetch: cancel any pending debounced fetch and schedule a new one.
-    // This prevents N concurrent server requests when the user rapidly clicks filters
-    // (e.g., unselecting agents one by one). Only the final state triggers a fetch.
+    // Coalesce same-tick updates (e.g. a filter edit followed immediately by
+    // navigating away) without stacking an artificial 300 ms wait on top of the
+    // search box's own debounce or discrete filter/board clicks. Stale responses
+    // from rapid successive clicks are already discarded by latestFetchRequestIdRef.
     if (filterFetchTimeoutRef.current) {
       clearTimeout(filterFetchTimeoutRef.current);
     }
@@ -1127,7 +1128,7 @@ export default function TicketingDashboardContainer({
       filterFetchTimeoutRef.current = setTimeout(() => {
         filterFetchTimeoutRef.current = null;
         void fetchTicketsRef.current(mergedFilters, 1, pageSize);
-      }, 300);
+      }, 0);
     }
   }, [
     pageSize,

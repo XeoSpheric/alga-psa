@@ -2,7 +2,7 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import { AppSessionProvider } from "@alga-psa/auth/client";
+import { AppSessionProvider } from "@alga-psa/auth/components/AppSessionProvider";
 import DefaultLayout from "@/components/layout/DefaultLayout";
 import CoManagedWorkspaceNotice, { type CoManagedWorkspaceNoticeState } from '@/components/co-managed/CoManagedWorkspaceNotice';
 import { TagProvider } from "@alga-psa/tags/context";
@@ -29,7 +29,8 @@ import { KeyboardShortcutsProvider } from '@alga-psa/ui/keyboard-shortcuts';
 import { MspCallLinkProvider } from '@/components/layout/MspCallLinkProvider';
 import { IncomingCallProvider } from '@/components/layout/IncomingCallProvider';
 import { MspBrandingProvider, type MspBranding } from '@/components/layout/MspBrandingContext';
-import { CurrencyFormatProvider, DateFormatProvider } from '@alga-psa/ui/lib';
+import { CurrencyFormatProvider } from '@alga-psa/ui/lib/currency/useCurrencyFormat';
+import { DateFormatProvider } from '@alga-psa/ui/lib/dateFormat/useDateFormat';
 import type { CountryDateFormat } from '@alga-psa/core/i18n/countryDateFormat';
 import { useKeyboardShortcutPreferenceStorage } from '@/hooks/useKeyboardShortcutPreferenceStorage';
 import { useUserPreference } from '@alga-psa/user-composition/hooks';

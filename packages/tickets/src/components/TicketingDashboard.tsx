@@ -53,11 +53,9 @@ import { listTicketFilterContactGroups, listTicketFilterLocations } from '../act
 import type { TagSize } from '@alga-psa/ui/components/tags';
 import { usePrintAction } from '@alga-psa/ui/components/PrintButton';
 import {
-  PrintOptionsDialog,
   type PrintColumnOption,
   usePrintColumnSelection,
 } from '@alga-psa/ui/components/PrintOptionsDialog';
-import { PrintableTable } from '@alga-psa/ui/components/PrintableTable';
 import { ShareActionsMenu, type ShareAction } from '@alga-psa/ui/components/ShareActionsMenu';
 import {
   LIST_FILTER_DENSITY_PRESETS,
@@ -86,11 +84,13 @@ import { XCircle, Clock, Download, Upload, ChevronDown, Printer, Settings2, Filt
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@alga-psa/ui/components/DropdownMenu';
 import { ReflectionContainer } from '@alga-psa/ui/ui-reflection/ReflectionContainer';
 import { withDataAutomationId } from '@alga-psa/ui/ui-reflection/withDataAutomationId';
-import { useCapability, useRangeSelection } from '@alga-psa/ui/hooks';
+import { useCapability } from '@alga-psa/ui/hooks/useCapability';
+import { useRangeSelection } from '@alga-psa/ui/hooks/useRangeSelection';
 import type { TicketingDisplaySettings } from '../actions/ticketDisplaySettings';
 import { toast } from 'react-hot-toast';
 import { handleError, isActionMessageError, isActionPermissionError, getErrorMessage } from '@alga-psa/ui/lib/errorHandling';
-import { createTicketColumns, TICKET_COLUMNS } from '@alga-psa/tickets/lib';
+import { createTicketColumns } from '../lib/ticket-columns';
+import { TICKET_COLUMNS } from '../lib/ticketColumnCatalog';
 import BoardHeader from './BoardHeader';
 import TicketViewMenu from './TicketViewMenu';
 import {
@@ -118,9 +118,8 @@ import { handleTicketListChangeForDashboard } from '../lib/liveTicketChangeWirin
 import { useTicketListChanges } from '../hooks/useTicketListChanges';
 import type { TicketListChange } from '../lib/listChangeFilters';
 
-import QuickAddCategory from './QuickAddCategory';
 import type { MultiUserAndTeamPickerUser } from '@alga-psa/ui/components/MultiUserAndTeamPicker';
-import { useDrawer } from '@alga-psa/ui';
+import { useDrawer } from '@alga-psa/ui/context/DrawerContext';
 import {
   getAllActiveContacts,
   getClientById,
@@ -152,9 +151,16 @@ import TicketNotificationSuppressionControl, {
 
 type AnySmartSearchResultsProps = SmartSearchResultsProps<unknown, Record<string, unknown>, unknown>;
 
-const BulkBundleDialog = dynamic(() => import('./BulkBundleDialog'));
-const BatchDuplicateTicketDialog = dynamic(() => import('./ticket/BatchDuplicateTicketDialog'));
-const BulkHandoffDialog = dynamic(() => import('./BulkHandoffDialog'));
+const BulkBundleDialog = dynamic(() => import('./BulkBundleDialog'), { ssr: false });
+const BatchDuplicateTicketDialog = dynamic(() => import('./ticket/BatchDuplicateTicketDialog'), { ssr: false });
+const BulkHandoffDialog = dynamic(() => import('./BulkHandoffDialog'), { ssr: false });
+const QuickAddCategory = React.lazy(() => import('./QuickAddCategory'));
+const PrintOptionsDialog = React.lazy(() =>
+  import('@alga-psa/ui/components/PrintOptionsDialog').then((mod) => ({ default: mod.PrintOptionsDialog })),
+);
+const PrintableTable = React.lazy(() =>
+  import('@alga-psa/ui/components/PrintableTable').then((mod) => ({ default: mod.PrintableTable })),
+);
 const LabelPrintDialog = React.lazy(() => import('@alga-psa/ui/components/labels/LabelPrintDialog'));
 
 const EnterpriseSmartSearchResults = dynamic(
@@ -916,6 +922,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
       placeholder: smartSearchAvailable
         ? t('filters.searchSmart', 'Search tickets and comments… Enter for smart search')
         : t('filters.search', 'Search tickets and comments...'),
+      debounceMs: 150,
       enterApplies: !smartSearchAvailable,
       onEnter: (text) => runSmartSearch(text),
       onEscape: () => { if (smartSearch.active) list.search?.setDraft(''); },
@@ -925,7 +932,7 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
     kept: { search: searchText, values: ticketFilterValues(filters, filterValues), onChange: handleListChange },
   });
   const searchDraft = list.search?.draft ?? '';
-  const debouncedSearchQuery = useDebouncedValue(searchDraft, 500);
+  const debouncedSearchQuery = useDebouncedValue(searchDraft, 150);
 
   // Board tab strip: open-ticket counts are decoration, so they load out of band
   // and the tabs render without pills until (or unless) the stats arrive.
@@ -2603,29 +2610,33 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
                 )}
               </>}
             />
-            <QuickAddCategory
-              isOpen={isQuickAddCategoryOpen}
-              onClose={() => setIsQuickAddCategoryOpen(false)}
-              onCategoryCreated={(newCategory) => {
-                setCategories((prevCategories) => {
-                  const existingIndex = prevCategories.findIndex((category) => category.category_id === newCategory.category_id);
-                  if (existingIndex >= 0) {
-                    const nextCategories = [...prevCategories];
-                    nextCategories[existingIndex] = newCategory;
-                    return nextCategories;
-                  }
-                  return [...prevCategories, newCategory];
-                });
-                list.setFilter('category', {
-                  include: [newCategory.category_id],
-                  exclude: excludedCategories.filter((categoryId) => categoryId !== newCategory.category_id),
-                });
-                setIsQuickAddCategoryOpen(false);
-              }}
-              preselectedBoardId={selectedBoard || undefined}
-              categories={categories}
-              boards={boards}
-            />
+            {isQuickAddCategoryOpen && (
+              <React.Suspense fallback={null}>
+              <QuickAddCategory
+                isOpen={isQuickAddCategoryOpen}
+                onClose={() => setIsQuickAddCategoryOpen(false)}
+                onCategoryCreated={(newCategory) => {
+                  setCategories((prevCategories) => {
+                    const existingIndex = prevCategories.findIndex((category) => category.category_id === newCategory.category_id);
+                    if (existingIndex >= 0) {
+                      const nextCategories = [...prevCategories];
+                      nextCategories[existingIndex] = newCategory;
+                      return nextCategories;
+                    }
+                    return [...prevCategories, newCategory];
+                  });
+                  list.setFilter('category', {
+                    include: [newCategory.category_id],
+                    exclude: excludedCategories.filter((categoryId) => categoryId !== newCategory.category_id),
+                  });
+                  setIsQuickAddCategoryOpen(false);
+                }}
+                preselectedBoardId={selectedBoard || undefined}
+                categories={categories}
+                boards={boards}
+              />
+              </React.Suspense>
+            )}
           </ReflectionContainer>
         </ListToolbarSurface>
 
@@ -2753,55 +2764,63 @@ const TicketingDashboard: React.FC<TicketingDashboardProps> = ({
         </div>
       </ListCard>
 
-      <div className="app-print-root app-print-only">
-        <PrintableTable
-          title={hasSelection
-            ? t('dashboard.print.selectedTitle', {
-                count: selectedTicketIds.size,
-                defaultValue: 'Selected tickets ({{count}})',
-              })
-            : t('dashboard.print.title', 'Tickets')
-          }
-          subtitle={t('dashboard.print.subtitle', {
-            count: printTickets?.length ?? 0,
-            defaultValue: '{{count}} tickets',
-          })}
-          rows={printTickets ?? []}
-          columns={selectedTicketPrintColumns}
-          getRowKey={(ticket) => ticket.ticket_id ?? ticket.ticket_number}
-          emptyMessage={t('dashboard.print.noTickets', 'No tickets to print')}
-          className="tickets-print-table"
-        />
-      </div>
+      {(isPrintOptionsOpen || isPreparingPrint || (printTickets && printTickets.length > 0)) && (
+        <div className="app-print-root app-print-only">
+          <React.Suspense fallback={null}>
+          <PrintableTable
+            title={hasSelection
+              ? t('dashboard.print.selectedTitle', {
+                  count: selectedTicketIds.size,
+                  defaultValue: 'Selected tickets ({{count}})',
+                })
+              : t('dashboard.print.title', 'Tickets')
+            }
+            subtitle={t('dashboard.print.subtitle', {
+              count: printTickets?.length ?? 0,
+              defaultValue: '{{count}} tickets',
+            })}
+            rows={printTickets ?? []}
+            columns={selectedTicketPrintColumns}
+            getRowKey={(ticket) => ticket.ticket_id ?? ticket.ticket_number}
+            emptyMessage={t('dashboard.print.noTickets', 'No tickets to print')}
+            className="tickets-print-table"
+          />
+          </React.Suspense>
+        </div>
+      )}
 
-      <PrintOptionsDialog
-        id={`${id}-print-options-dialog`}
-        open={isPrintOptionsOpen}
-        onOpenChange={setIsPrintOptionsOpen}
-        title={hasSelection
-          ? t('dashboard.print.optionsDialog.selectedTitle', {
-              count: selectedTicketIds.size,
-              defaultValue: 'Print options ({{count}} selected)',
-            })
-          : t('dashboard.print.optionsDialog.title', { defaultValue: 'Print options' })
-        }
-        description={t('dashboard.print.optionsDialog.description', {
-          defaultValue: 'Choose which columns to include when printing tickets.',
-        })}
-        columns={printColumns}
-        selectedColumnKeys={selectedTicketPrintColumnKeys}
-        onSelectedColumnKeysChange={setSelectedTicketPrintColumnKeys}
-        onReset={resetSelectedTicketPrintColumnKeys}
-        onPrint={() => triggerPrintTickets()}
-        isPrinting={isPreparingPrint}
-        printLabel={hasSelection
-          ? t('dashboard.print.selectedAction', {
-              count: selectedTicketIds.size,
-              defaultValue: 'Print selected ({{count}})',
-            })
-          : t('dashboard.print.action', 'Print')
-        }
-      />
+      {isPrintOptionsOpen && (
+        <React.Suspense fallback={null}>
+        <PrintOptionsDialog
+          id={`${id}-print-options-dialog`}
+          open={isPrintOptionsOpen}
+          onOpenChange={setIsPrintOptionsOpen}
+          title={hasSelection
+            ? t('dashboard.print.optionsDialog.selectedTitle', {
+                count: selectedTicketIds.size,
+                defaultValue: 'Print options ({{count}} selected)',
+              })
+            : t('dashboard.print.optionsDialog.title', { defaultValue: 'Print options' })
+          }
+          description={t('dashboard.print.optionsDialog.description', {
+            defaultValue: 'Choose which columns to include when printing tickets.',
+          })}
+          columns={printColumns}
+          selectedColumnKeys={selectedTicketPrintColumnKeys}
+          onSelectedColumnKeysChange={setSelectedTicketPrintColumnKeys}
+          onReset={resetSelectedTicketPrintColumnKeys}
+          onPrint={() => triggerPrintTickets()}
+          isPrinting={isPreparingPrint}
+          printLabel={hasSelection
+            ? t('dashboard.print.selectedAction', {
+                count: selectedTicketIds.size,
+                defaultValue: 'Print selected ({{count}})',
+              })
+            : t('dashboard.print.action', 'Print')
+          }
+        />
+        </React.Suspense>
+      )}
 
       {(() => {
         const bulkMoveFooter = (

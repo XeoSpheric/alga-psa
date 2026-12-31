@@ -34,8 +34,7 @@ import { cookies, headers } from 'next/headers.js';
 import { generateBrandingStyles } from "@alga-psa/tenancy";
 import { resolveDeploymentCapabilities } from '@/lib/deployment/deploymentProfile';
 import { resolveRequestHost, resolveRequestOrigin } from '@/lib/deployment/requestHost';
-import '@mantine/core/styles.css';
-// Loaded last so the Inter font-token overrides win over Mantine defaults.
+// Loaded so the Inter font-token overrides apply when Mantine loads inside BlockNote editors.
 import './font-overrides.css';
 // Plain-named Inter / JetBrains Mono faces, so the document-template preview
 // resolves the same families the generated PDF embeds.

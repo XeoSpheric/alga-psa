@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
-import { createYjsProvider } from '@alga-psa/ui/editor';
+import { createYjsProvider } from '@alga-psa/ui/editor/yjs-config';
 import { parseTicketLiveUpdateActor, type TicketLiveUpdateActor } from '../lib/ticketLiveUpdateActor';
 
 export type TicketLiveConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'unavailable';

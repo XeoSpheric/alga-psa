@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as editor from '@alga-psa/ui/editor';
+import * as editor from '@alga-psa/ui/editor/yjs-config';
 import { useTicketListChanges } from './useTicketListChanges';
 
 const secret = 'ticket-list-provider-protocol-test';

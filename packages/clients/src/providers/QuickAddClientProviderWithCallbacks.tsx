@@ -1,21 +1,24 @@
 'use client';
 
 import React, { useMemo, useCallback, type ReactNode } from 'react';
-import { QuickAddClientProvider } from '@alga-psa/ui/context';
-import type { QuickAddClientCallbacks, QuickAddClientRenderProps, QuickAddContactRenderProps, QuickAddInteractionRenderProps } from '@alga-psa/ui/context';
-import QuickAddClient from '../components/clients/QuickAddClient';
-import QuickAddContact from '../components/contacts/QuickAddContact';
-import { QuickAddInteraction } from '../components/interactions/QuickAddInteraction';
+import { QuickAddClientProvider } from '@alga-psa/ui/context/QuickAddClientContext';
+import type { QuickAddClientCallbacks, QuickAddClientRenderProps, QuickAddContactRenderProps, QuickAddInteractionRenderProps } from '@alga-psa/ui/context/QuickAddClientContext';
 import dynamic from 'next/dynamic';
 import { getInteractionById } from '../actions/queryActions';
-import { useDrawer } from '@alga-psa/ui';
+import { useDrawer } from '@alga-psa/ui/context/DrawerContext';
 import {
   handleError,
   isActionMessageError,
   isActionPermissionError,
 } from '@alga-psa/ui/lib/errorHandling';
 
-// Lazy: keeps the editor-heavy InteractionDetails out of the initial client graph.
+// Lazy: keeps form/editor/libphonenumber/zod graphs out of WorkspaceProviders' initial bundle.
+const QuickAddClient = dynamic(() => import('../components/clients/QuickAddClient'), { ssr: false });
+const QuickAddContact = dynamic(() => import('../components/contacts/QuickAddContact'), { ssr: false });
+const QuickAddInteraction = dynamic(
+  () => import('../components/interactions/QuickAddInteraction').then((m) => m.QuickAddInteraction),
+  { ssr: false },
+);
 const InteractionDetails = dynamic(() => import('../components/interactions/InteractionDetails'), { ssr: false });
 
 export function QuickAddClientProviderWithCallbacks({ children }: { children: ReactNode }) {

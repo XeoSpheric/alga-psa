@@ -108,6 +108,10 @@ vi.mock('@alga-psa/ui/lib/i18n/client', () => {
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, def?: any) => (typeof def === 'string' ? def : String(def?.defaultValue ?? key)) }),
 }));
+vi.mock('@alga-psa/ui/context/DrawerContext', () => {
+  const drawer = { openDrawer: () => undefined, closeDrawer: () => undefined, replaceDrawer: () => undefined };
+  return { useDrawer: () => drawer };
+});
 vi.mock('@alga-psa/ui', () => {
   const drawer = { openDrawer: () => undefined, closeDrawer: () => undefined, replaceDrawer: () => undefined };
   return { useDrawer: () => drawer };
@@ -124,6 +128,9 @@ vi.mock('@alga-psa/ui/ui-reflection/ReflectionContainer', () => ({
 vi.mock('@alga-psa/ui/ui-reflection/withDataAutomationId', () => ({
   withDataAutomationId: ({ id }: { id: string }) => ({ id }),
   withUIReflectionId: (c: unknown) => c,
+}));
+vi.mock('@alga-psa/ui/hooks/useCapability', () => ({
+  useCapability: () => ({ enabled: false, admitted: false, resolved: true }),
 }));
 vi.mock('@alga-psa/ui/hooks', async () => {
   const actual = await vi.importActual<any>('@alga-psa/ui/hooks/useRangeSelection');

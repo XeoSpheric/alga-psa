@@ -56,6 +56,14 @@
       "types": "./src/lib/*.ts",
       "import": "./dist/lib/*.mjs"
     },
+    "./lib/currency/useCurrencyFormat": {
+      "types": "./src/lib/currency/useCurrencyFormat.tsx",
+      "import": "./dist/lib/currency/useCurrencyFormat.mjs"
+    },
+    "./lib/dateFormat/useDateFormat": {
+      "types": "./src/lib/dateFormat/useDateFormat.tsx",
+      "import": "./dist/lib/dateFormat/useDateFormat.mjs"
+    },
     "./lib/i18n/config": {
       "types": "./src/lib/i18n/config.ts",
       "import": "./dist/lib/i18n/config.mjs"
@@ -95,6 +103,14 @@
     "./editor": {
       "types": "./src/editor/index.ts",
       "import": "./dist/editor/index.mjs"
+    },
+    "./editor/yjs-config": {
+      "types": "./src/editor/yjs-config.ts",
+      "import": "./dist/editor/yjs-config.js"
+    },
+    "./editor/BlockNoteMantineTheme": {
+      "types": "./src/editor/BlockNoteMantineTheme.tsx",
+      "import": "./dist/editor/BlockNoteMantineTheme.mjs"
     },
     "./editor/hasEditorContent": {
       "types": "./src/editor/hasEditorContent.ts",

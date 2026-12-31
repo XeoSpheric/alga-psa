@@ -7,7 +7,7 @@ import Header from './Header';
 import Body from './Body';
 import { PlatformNotificationBanner } from './PlatformNotificationBanner';
 import { IntegrationHealthBanner } from '@alga-psa/integrations/components/IntegrationHealthBanner';
-import { DrawerProvider, DrawerOutlet } from '@alga-psa/ui';
+import { DrawerProvider, DrawerOutlet } from '@alga-psa/ui/context/DrawerContext';
 import GlobalShortcutLayer from './GlobalShortcutLayer';
 import { MspDocumentsCrossFeatureProvider } from '@alga-psa/msp-composition/documents/MspDocumentsCrossFeatureProvider';
 import { AlgaDeskClientCrossFeatureProvider } from '@alga-psa/msp-composition/clients/AlgaDeskClientCrossFeatureProvider';

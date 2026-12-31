@@ -23,7 +23,10 @@ export async function ticketReferenceData<T>(
   const scoped = tenantDb(db, tenant);
   const [versions] = await db.select(
     tables[kind].map((table) =>
-      scoped.table(table).select(db.raw("string_agg(xmin::text || ctid::text, ',' ORDER BY ctid)")).as(table),
+      scoped
+        .table(table)
+        .select(db.raw("count(*)::text || ':' || COALESCE(bit_xor(hashtext(xmin::text || ':' || ctid::text)), 0)::text"))
+        .as(table),
     ),
   );
   const version = JSON.stringify(versions);

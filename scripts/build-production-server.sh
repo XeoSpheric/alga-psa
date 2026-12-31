@@ -25,6 +25,10 @@ esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
+if [[ "${ALGA_PRECOMPRESSED_ASSETS:-false}" == true ]] && ! command -v cargo >/dev/null; then
+  echo "ALGA_PRECOMPRESSED_ASSETS requires Cargo on the builder" >&2
+  exit 1
+fi
 
 # Build-only fallback secrets let NextAuth edge guards pass; real secrets are
 # injected at runtime. Same values and heap as the Dockerfiles.
@@ -65,6 +69,10 @@ export USE_PREBUILT=true
 
 phase "next build --webpack ($edition)"
 (cd server && npm exec -- next build --webpack)
+if [[ "${ALGA_PRECOMPRESSED_ASSETS:-false}" == true ]]; then
+  phase "precompress Next.js assets"
+  cargo run --release --locked --manifest-path tools/next-assets/Cargo.toml -- server/.next
+fi
 phase "done"
 test -f server/.next/BUILD_ID
 echo "built server/.next/BUILD_ID $(cat server/.next/BUILD_ID) for $edition"

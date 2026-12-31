@@ -1,9 +1,9 @@
 'use client'; // Added directive
 
-import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useContext } from 'react';
+import React, { useMemo, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import { ArrowUpDown } from 'lucide-react';
 import { useRegisterUIComponent } from '../ui-reflection/useRegisterUIComponent';
-import { UIStateContext } from '../ui-reflection/UIStateContext';
+import { useHasUIStateProvider } from '../ui-reflection/UIStateContext';
 import { DataTableComponent, TextComponent } from '../ui-reflection/types';
 import { useRegisterChild } from '../ui-reflection/useRegisterChild';
 import {
@@ -16,7 +16,6 @@ import {
   ColumnDef,
   ColumnSizingInfoState,
   ColumnSizingState,
-  Row,
   SortingFn,
   SortingState,
 } from '@tanstack/react-table';
@@ -386,41 +385,40 @@ const ReflectedTableCell = React.memo(function ReflectedTableCell({
   return renderCellSurface(id, content, children, className, width, tooltipHandlers);
 });
 
+interface BodyColumn<T> {
+  id: string;
+  definition: ColumnDefinition<T>;
+  width: number;
+  className: string;
+}
+
 interface DataTableRowProps<T extends object> {
-  row: Row<T>;
+  sourceIndex: number;
   rowData: T;
   rowId: string;
   rowIndex: number;
   tableId?: string;
-  columnsById: Map<string, ColumnDefinition<T>>;
+  bodyColumns: BodyColumn<T>[];
   compact: boolean;
   hasUiState: boolean;
   onRowClick?: (row: T) => void;
-  handleRowClick: (e: React.MouseEvent, row: Row<T>) => void;
   rowClassName?: (row: T) => string;
   rowProps?: (row: T, index: number) => React.HTMLAttributes<HTMLTableRowElement> | undefined;
   expandedRowRender?: (row: T, index: number) => React.ReactNode;
   tooltipHandlers: CellTooltipHandlers;
-  columnSizing: ColumnSizingState;
-  columnVisibility?: Record<string, boolean>;
-  columnOrder?: string[];
-  tableColumns: ColumnDef<T>[];
-  actionColumnIds: Set<string>;
 }
 
 const DataTableRow = React.memo(
   function DataTableRow<T extends object>({
-    row,
+    sourceIndex,
     rowData,
     rowId,
     rowIndex,
     tableId,
-    columnsById,
-    actionColumnIds,
+    bodyColumns,
     compact,
     hasUiState,
     onRowClick,
-    handleRowClick,
     rowClassName,
     rowProps,
     expandedRowRender,
@@ -429,15 +427,18 @@ const DataTableRow = React.memo(
     const extraRowClass = typeof rowClassName === 'function' ? rowClassName(rowData) : '';
     const extraRowProps = typeof rowProps === 'function' ? rowProps(rowData, rowIndex) : undefined;
     const expanded = expandedRowRender ? expandedRowRender(rowData, rowIndex) : null;
-    const visibleCells = row.getVisibleCells();
-    const visibleCellCount = visibleCells.length;
     const CellComponent = hasUiState ? ReflectedTableCell : LeanTableCell;
 
     return (
       <>
         <tr
           {...extraRowProps}
-          onClick={onRowClick ? (e) => handleRowClick(e, row) : undefined}
+          onClick={onRowClick ? (e) => {
+            const target = e.target as HTMLElement;
+            if (!target.closest('[role="menu"], [role="menuitem"], [data-radix-collection-item], button, input, a')) {
+              onRowClick(rowData);
+            }
+          } : undefined}
           className={`
                     bg-[rgb(var(--color-card))]
                     ${onRowClick ? 'hover:bg-[rgb(var(--color-border-50)/0.82)] cursor-pointer' : 'cursor-default'}
@@ -446,26 +447,21 @@ const DataTableRow = React.memo(
                     ${extraRowClass}
                   `}
         >
-          {visibleCells.map((cell, cellIndex): React.JSX.Element => {
-            const columnId = cell.column.columnDef.id || cell.column.id;
-            const cellValue = cell.getValue();
-            const columnDef = columnsById.get(columnId);
-            const content = columnDef?.render
-              ? columnDef.render(cellValue, rowData, row.index)
+          {bodyColumns.map(({ id: columnId, definition, width, className }, cellIndex): React.JSX.Element => {
+            const cellValue = getNestedValue(rowData, definition.dataIndex);
+            const content = definition.render
+              ? definition.render(cellValue, rowData, sourceIndex)
               : cellValue as React.ReactNode;
-            const cellContent = getDisplayText(columnDef, cellValue, content);
+            const cellContent = getDisplayText(definition, cellValue, content);
             const cellId = `${tableId}-cell-${rowId}-${columnId}`;
-            const cellClassName = columnDef?.cellClassName
-              ? `${CELL_BASE_CLASS} ${columnDef.cellClassName}`
-              : CELL_BASE_CLASS;
 
             return (
               <CellComponent
                 key={`cell_${rowId}_${columnId}_${cellIndex}`}
                 id={cellId}
                 content={cellContent}
-                className={actionColumnIds.has(columnId) ? cellClassName + ' alga-table-actions' : cellClassName}
-                width={cell.column.getSize()}
+                className={className}
+                width={width}
                 tooltipHandlers={tooltipHandlers}
               >
                 {content}
@@ -485,7 +481,7 @@ const DataTableRow = React.memo(
             data-row-detail=""
             data-automation-id={tableId ? `${tableId}-expanded-${rowId}` : undefined}
           >
-            <td colSpan={visibleCellCount} className="p-0">
+            <td colSpan={bodyColumns.length} className="p-0">
               <div className="border-l-2 border-[rgb(var(--color-primary-400))] px-4 py-3">
                 {expanded}
               </div>
@@ -495,24 +491,6 @@ const DataTableRow = React.memo(
       </>
     );
   },
-  (prev, next) =>
-    prev.rowData === next.rowData &&
-    prev.rowId === next.rowId &&
-    prev.rowIndex === next.rowIndex &&
-    prev.tableId === next.tableId &&
-    prev.tableColumns === next.tableColumns &&
-    prev.actionColumnIds === next.actionColumnIds &&
-    prev.columnsById === next.columnsById &&
-    prev.compact === next.compact &&
-    prev.hasUiState === next.hasUiState &&
-    prev.onRowClick === next.onRowClick &&
-    prev.rowClassName === next.rowClassName &&
-    prev.rowProps === next.rowProps &&
-    prev.expandedRowRender === next.expandedRowRender &&
-    prev.columnSizing === next.columnSizing &&
-    prev.columnVisibility === next.columnVisibility &&
-    prev.columnOrder === next.columnOrder &&
-    prev.tooltipHandlers === next.tooltipHandlers,
 ) as <T extends object>(props: DataTableRowProps<T>) => React.JSX.Element;
 
 export interface ExtendedDataTableProps<T extends object> extends DataTableProps<T> {
@@ -570,10 +548,8 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
     columnVisibility,
     columnOrder,
   } = props;
-  // Check once per table whether UI reflection is active, avoiding 1,000
-  // context + effect hook trees when rendering outside UIStateProvider.
-  const uiStateContext = useContext(UIStateContext);
-  const hasUiState = uiStateContext !== undefined && typeof uiStateContext.registerComponent === 'function';
+  // Registration is effect-only. Both cell variants render the same DOM.
+  const hasUiState = useHasUIStateProvider() && typeof window !== 'undefined';
 
   // Single table-level overflow tooltip shared across all cells: eliminates
   // per-cell React state, refs, effects and event-handler closures.
@@ -1068,39 +1044,30 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
     },
   });
 
-  React.useEffect(() => {
-    if (!onVisibleRowsChange) {
-      return;
-    }
-    const visibleRows = table.getPaginationRowModel().rows.map(row => row.original as T);
-    onVisibleRowsChange(visibleRows);
-  }, [
-    onVisibleRowsChange,
-    table,
-    pageIndex,
-    currentPageSize,
-    safeData,
-    sorting,
-    visibleColumnIds,
-  ]);
+  // These tables have flat, unpinned columns. Resolve the same widths and
+  // presentation once per column instead of constructing a TanStack cell for
+  // each row/column pair. Sorting still uses the same getNestedValue accessor.
+  const leafColumns = table.getVisibleLeafColumns();
+  const bodyColumns = useMemo(() => leafColumns.map(column => {
+    const definition = columnsById.get(column.id)!;
+    let className = CELL_BASE_CLASS;
+    if (definition.cellClassName) className += ' ' + definition.cellClassName;
+    if (actionColumnIds.has(column.id)) className += ' alga-table-actions';
+    return { id: column.id, definition, className, width: column.getSize() };
+  }), [leafColumns, columnsById, actionColumnIds, effectiveColumnSizing]);
 
-  const handleRowClick = (e: React.MouseEvent, row: Row<T>) => {
-    // Prevent row click when clicking on interactive elements like dropdowns, buttons, etc.
-    const target = e.target as HTMLElement;
-    if (
-      target.closest('[role="menu"]') ||
-      target.closest('[role="menuitem"]') ||
-      target.closest('[data-radix-collection-item]') ||
-      target.closest('button') ||
-      target.closest('input') ||
-      target.closest('a')
-    ) {
-      return;
-    }
-    if (onRowClick) {
-      onRowClick(row.original);
-    }
-  };
+  // Only a client sort needs the full row model. For data already in display
+  // order, build just the page, preserving the source index used by renderers.
+  const pageRows = useMemo(() => {
+    if (!manualSorting && validSorting.length) return table.getPaginationRowModel().rows;
+    const start = totalItems === undefined ? pageIndex * currentPageSize : 0;
+    const page = totalItems === undefined ? safeData.slice(start, start + currentPageSize) : safeData;
+    return page.map((original, index) => ({ original, index: start + index }));
+  }, [table, manualSorting, validSorting, totalItems, safeData, pageIndex, currentPageSize]);
+
+  React.useEffect(() => {
+    onVisibleRowsChange?.(pageRows.map(row => row.original));
+  }, [onVisibleRowsChange, pageRows]);
 
   // Notify parent component of page changes only when the page actually changes
   const lastEmittedPageRef = React.useRef<number | null>(null);
@@ -1126,10 +1093,9 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
 
   // Update reflection metadata with debouncing to prevent loops
   React.useEffect(() => {
-    if (!updateMetadata) return;
+    if (!hasUiState || !updateMetadata) return;
 
     const timeoutId = setTimeout(() => {
-      const paginationRowModel = table.getPaginationRowModel();
       const sortingState = table.getState().sorting;
       
       updateMetadata({
@@ -1142,7 +1108,7 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
           totalPages: totalItemsExact ? Math.ceil((totalItems ?? safeData.length) / currentPageSize) : -1
         },
         rowCount: safeData.length,
-        visibleRows: paginationRowModel.rows.slice(0, 10).map((row): { id: string; values: Record<string, unknown> } => ({
+        visibleRows: pageRows.slice(0, 10).map((row): { id: string; values: Record<string, unknown> } => ({
           id: ('id' in row.original) ? (row.original as { id: string }).id : '',
           values: row.original as Record<string, unknown>
         })),
@@ -1155,7 +1121,7 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
     }, 100); // Debounce updates by 100ms
 
     return () => clearTimeout(timeoutId);
-  }, [pageIndex, currentPageSize, safeData.length, totalItems, totalItemsExact, pagination, updateMetadata, columnConfig]);
+  }, [pageIndex, currentPageSize, safeData.length, totalItems, totalItemsExact, pagination, updateMetadata, columnConfig, hasUiState, pageRows]);
 
   const tableWidth = table.getTotalSize();
 
@@ -1318,31 +1284,25 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
               ))}
             </thead>
             <tbody className="divide-y divide-[rgb(var(--color-border-200)/0.7)] bg-[rgb(var(--color-card))]">
-              {table.getPaginationRowModel().rows.map((row, rowIndex): React.JSX.Element => {
-                // Use the id property if it exists in the data, otherwise use row.id
-                const rowId = ('id' in row.original) ? (row.original as { id: string }).id : row.id;
+              {pageRows.map((row, rowIndex): React.JSX.Element => {
+                // TanStack defaults to the source index for rows without an id.
+                const rowId = ('id' in row.original) ? (row.original as { id: string }).id : String(row.index);
                 return (
                   <DataTableRow
                     key={`row_group_${rowId}`}
-                    row={row}
+                    sourceIndex={row.index}
                     rowData={row.original as T}
                     rowId={rowId}
                     rowIndex={rowIndex}
                     tableId={id}
-                    columnsById={columnsById}
+                    bodyColumns={bodyColumns}
                     compact={compact}
                     hasUiState={hasUiState}
                     onRowClick={onRowClick}
-                    handleRowClick={handleRowClick}
                     rowClassName={rowClassName}
                     rowProps={rowProps}
                     expandedRowRender={expandedRowRender}
                     tooltipHandlers={tooltipHandlers}
-                    columnSizing={effectiveColumnSizing}
-                    columnVisibility={columnVisibility}
-                    columnOrder={columnOrder}
-                    tableColumns={tableColumns}
-                    actionColumnIds={actionColumnIds}
                   />
                 );
               })}

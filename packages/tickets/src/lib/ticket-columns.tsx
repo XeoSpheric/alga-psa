@@ -9,8 +9,6 @@ import TeamAvatar from '@alga-psa/ui/components/TeamAvatar';
 import EntityChip from '@alga-psa/ui/components/EntityChip';
 import { ChevronDown, ChevronRight, Users } from 'lucide-react';
 import type { CountryDateFormat } from '@alga-psa/core/i18n/countryDateFormat';
-
-const getUserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 import { ResponseStateBadge } from '@alga-psa/ui/components/tickets/ResponseStateBadge';
 import type { SlaTimerStatus } from '@alga-psa/types';
 import {
@@ -215,6 +213,11 @@ export function createTicketColumns(options: CreateTicketColumnsOptions): Column
 
   const showInlineTagsInTitle = columnVisibility.tags && showTags;
   const showWeekday = displaySettings?.showWeekday ?? false;
+  // Index once for the whole list. Preserve Array.find's first match for duplicate IDs.
+  const categoriesById = new Map<string, ITicketCategory>();
+  for (const category of categories) {
+    if (!categoriesById.has(category.category_id)) categoriesById.set(category.category_id, category);
+  }
 
   // Internal (MSP) response-state wording for the status-cell badge.
   const responseLabels = {
@@ -242,7 +245,7 @@ export function createTicketColumns(options: CreateTicketColumnsOptions): Column
       render: (value: string, record: ITicketListItem) => {
         const isBundleMaster = !record.master_ticket_id && (record.bundle_child_count ?? 0) > 0;
         const showBundleToggle = showTicketNumberSubtitle && isBundleMaster && !!onToggleBundleExpanded;
-        const categoryLabel = formatCategoryLabel(record, categories, categoryAliases);
+        const categoryLabel = formatCategoryLabel(record, categoriesById, categoryAliases);
         return (
           <div className="flex items-start gap-2 overflow-hidden">
             {showBundleToggle && (
@@ -685,7 +688,7 @@ export function createTicketColumns(options: CreateTicketColumnsOptions): Column
         kind: 'date',
         render: (value: string | null) => (
           <div className="text-sm text-gray-500">
-            {value ? formatTicketDateTime(value, locale, getUserTimeZone(), dateFormat, showWeekday) : '-'}
+            {value ? formatTicketDateTime(value, locale, undefined, dateFormat, showWeekday) : '-'}
           </div>
         ),
       }
@@ -724,7 +727,7 @@ export function createTicketColumns(options: CreateTicketColumnsOptions): Column
           return (
             <div className="flex flex-col leading-tight">
               <span className="text-sm text-gray-500">
-                {value ? formatTicketDateTime(value, locale, getUserTimeZone(), dateFormat, showWeekday) : '-'}
+                {value ? formatTicketDateTime(value, locale, undefined, dateFormat, showWeekday) : '-'}
               </span>
               {actorLabel && (
                 <span

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ticketProjectionRedactions, ticketReadFieldHidden, ticketReadMask, redactTicketReadPayload } from './ticketReadRedaction';
+import { createTicketBatchRedactor, ticketProjectionRedactions, ticketReadFieldHidden, ticketReadMask, redactTicketReadPayload } from './ticketReadRedaction';
 
 describe('ticket read redaction paths', () => {
   it.each(['users.first_name', 'users.last_name'])('hides both ticket display names for %s', (field) => {
@@ -104,4 +104,39 @@ describe('ticket read redaction paths', () => {
     'fails closed for unsupported or whole-resource path %s',
     (field) => expect(ticketReadMask([field]).dropResource).toBe(true),
   );
+});
+
+describe('ticket list batch redaction', () => {
+  it('keeps individual attribute policies distinct even when their SQL projection matches', () => {
+    const redact = createTicketBatchRedactor();
+    const row = {
+      description: 'summary',
+      attributes: { Description: 'details', name: 'alice', visible: true },
+    };
+    const paths = ['attributes.name'];
+    expect(redact(row, paths)).toEqual({
+      description: 'summary', attributes: { Description: 'details', visible: true },
+    });
+    paths[0] = 'attributes.description';
+    expect(redact(row, paths)).toEqual({
+      description: null, attributes: { name: 'alice', visible: true },
+    });
+    expect(redact(row, ['attributes.name']).description).toBe('summary');
+    expect(redact(row, [])).toBe(row);
+  });
+
+  it('reuses dependencies without reusing ticket values or accepting unsupported paths', () => {
+    const redact = createTicketBatchRedactor();
+    for (const title of ['First', 'Second']) {
+      const row = { title, client_id: 'id', client_name: 'Customer', 'clients.client_name': 'Alias', client_tags: ['x'] };
+      const projected = redact(row, ['client_id']);
+      expect(projected).toMatchObject({
+        title, client_id: null, client_name: null, 'clients.client_name': null, client_tags: [],
+      });
+      expect(redact(row, ['title'])).toMatchObject({ title: 'Restricted ticket', client_name: 'Customer' });
+      expect(redact(row, ['client_id.unknown'])).toEqual({});
+      expect(redact(row, ['ticket_id'])).toEqual({});
+      expect(redact(row, [])).toEqual(row);
+    }
+  });
 });

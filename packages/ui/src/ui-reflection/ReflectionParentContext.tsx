@@ -1,9 +1,6 @@
 'use client';
 
 import React, { useContext, useDebugValue, PropsWithChildren } from 'react';
-import { useTranslation } from '@alga-psa/ui/lib/i18n/client';
-
-let providerCounter = 0;
 
 /**
  * React context for providing parent component IDs in the UI reflection system.
@@ -18,26 +15,19 @@ ReflectionParentContext.displayName = 'ReflectionParentContext';
  * Hook to access the current parent component's ID from context
  */
 export function useReflectionParent() {
-  const { t } = useTranslation('common');
   const context = useContext(ReflectionParentContext);
-  
-  // Add debug value for React DevTools
-  useDebugValue(context, value => 
-    value ? t('reflection.parentId', { id: value }) : t('reflection.noParent')
-  );
-
+  // DevTools only needs the raw ID. Avoid subscribing every registered child to i18n.
+  useDebugValue(context);
   return context;
 }
 
 /**
- * Provider component that wraps ReflectionParentContext.Provider with logging
+ * Provide the parent ID to descendant registrations.
  */
 export function ReflectionParentProvider({ 
   children, 
   value 
 }: PropsWithChildren<{ value: string | null }>) {
-  const providerId = `provider_${Date.now()}_${++providerCounter}`;
-
   return (
     <ReflectionParentContext value={value}>
       {children}

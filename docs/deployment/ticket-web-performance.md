@@ -88,3 +88,81 @@ export BENCHMARK_TICKET_PAGE=1
 (cd packages/tickets && run_limited ../../node_modules/.bin/vitest run ticketReferenceCache --maxWorkers=1)
 (cd server && run_limited ../node_modules/.bin/vitest run src/test/unit/app/msp/tickets/page.initialBoard.test.tsx --maxWorkers=1)
 ```
+
+## Precompressed assets
+
+The [lean release helper](lean-self-hosting.md) supports an optional Rust step after webpack. With `ALGA_PRECOMPRESSED_ASSETS=true` on the builder, it writes gzip and Brotli copies of compressible, content-hashed JavaScript and CSS to `server/.next/alga-static`. Package the index, compressed files and original Next build together. Only run the generator offline on the builder.
+
+The lean production entrypoint uses a small Node HTTP handler in front of Next in the same process. It checks the build ID, looks up immutable assets by exact URL and keeps up to 4 MiB of compressed bodies per process. It prefers Brotli when the client gives both encodings equal weight. Missing or truncated files, ranges, identity requests and all application routes pass through to Next. Set `ALGA_PRECOMPRESSED_ASSETS=false` in the runtime Compose environment to disable the handler. Ordinary development and `next start` are unchanged.
+
+### Single CPU results
+
+The same local Community 2.1.1 ticket build supplied all 35 client scripts in each test. The host ran Node 22.22.1 and Next.js 16.4.6. The Rust 1.88 release binary took 7.12 seconds in one run to prepare 267 assets across the build, adding 5,552,387 bytes of compressed bodies plus a 17,671-byte index. This excludes Cargo compilation. All 534 copies decoded to the original file bytes.
+
+| Metric for 35 scripts | Stock Next.js | Prebuilt gzip | Prebuilt Brotli |
+| --- | ---: | ---: | ---: |
+| First batch per process | 166.1 ms | 55.3 ms | 57.5 ms |
+| Warm batch | 119.0 ms | 25.8 ms | 26.7 ms |
+| Warm server CPU per batch | 99.3 ms | 11.3 ms | 11.3 ms |
+| Response body bytes | 571,628 | 572,399 | 498,401 |
+| Startup through first Next manifest response | 1.74 s | 1.65 s | 1.76 s |
+
+The client and server shared one logical CPU on Linux over loopback. Each column shows medians across three fresh processes. Each process served a startup probe, a first batch with an empty application cache and 15 warm batches in groups of four requests. The OS file cache could already be warm. Batch times use the median and CPU uses the mean of the 15 warm samples from process user and system ticks. The first batch is decoded and verified after timing. Stock Next served gzip and some small uncompressed scripts. Prebuilt gzip cost 771 extra bytes. Brotli saved 12.8% of the body bytes.
+
+This measures the combined effect of moving compression to the builder, bypassing Next static routing on hits and caching compressed files. It does not isolate the choice of compression language. The earlier asset benchmark used a different client and timed decompression. Repeat both modes with this script for a direct comparison. The test skips PSA initialization. It cannot predict authenticated page load time, browser rendering, or savings behind a warm CDN.
+
+### Reproduce on an existing Community production build
+
+Run from the repository root with Cargo and a system linker available. Change CPU 1 if needed. Repeat the three benchmark commands in order three times.
+
+```bash
+cargo test --locked --manifest-path tools/next-assets/Cargo.toml
+node --test scripts/precompressed-assets.test.mjs
+cargo run --release --locked --manifest-path tools/next-assets/Cargo.toml -- server/.next
+
+taskset -c 1 env ALGA_PRECOMPRESSED_ASSETS=false BENCHMARK_ACCEPT_ENCODING='gzip, deflate, br' node scripts/benchmark-ticket-assets.mjs
+taskset -c 1 env ALGA_PRECOMPRESSED_ASSETS=true BENCHMARK_ACCEPT_ENCODING=gzip node scripts/benchmark-ticket-assets.mjs
+taskset -c 1 env ALGA_PRECOMPRESSED_ASSETS=true BENCHMARK_ACCEPT_ENCODING='gzip, deflate, br' node scripts/benchmark-ticket-assets.mjs
+```
+
+## Server rendering and ticket data transformation
+
+These changes run in the shared TypeScript code and need no deployment flag. The measurements compare `a6eea590da` with this pass using Node 22.22.1 on Linux, pinned to one logical CPU. They measure separate operations. The timings overlap and should not be added together.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Render five 100-row tables with 10 text columns | 374 ms | 226 ms |
+| Render five 25-row pages from 5,000 local rows, 10 text columns | 752 ms | 148 ms |
+| Peak process RSS in that paged test | 234 MiB | 111 MiB |
+| Build ticket columns and call six cell renderers for 100 tickets, five times | 183 ms | 57 ms |
+| Render those five ticket tables to HTML, including cell renderers | 584 ms | 366 ms |
+| Format 10,000 timestamps across six locales | 1,433 ms | 189 ms |
+| Mount a plain 100 × 10 table in Chromium | 126 ms | 86 ms |
+
+The Node figures are medians of three fresh processes. Production React rendered static markup with translation and pagination controls stubbed. The paged case selects page 80 without a client sort. The ticket case uses 1,000 categories and the real title, status, priority, board, created and last activity columns. Each render starts after a microtask boundary. The timestamp test uses a single synchronous batch with UTC as the host zone. HTML and formatting digests matched across revisions. Chromium 161 measured synchronous mount and forced layout over five fresh pages. The browser fixture has no UI reflection provider.
+
+The table computes widths and styles once per visible column. When rows are already in display order it constructs only the visible page. Local sorting still uses the full TanStack row model. Server rendering skips per-cell registration hooks. Hydration attaches the browser registrations to the same markup. Ticket columns index the category list once, and local timestamp formatters expire at the next microtask so a long-lived page can pick up a timezone change.
+
+### Restricted ticket lists
+
+The table below times just the response projection of 100 synthetic, already authorized rows with identical restrictions. Each figure is the median of three batches, with a fresh dependency cache per batch. The output digests matched.
+
+| Restricted fields | Before | After |
+| --- | ---: | ---: |
+| None | 0.18 ms | 0.17 ms |
+| `attributes.department` | 331 ms | 15 ms |
+| `client_name` and `assigned_to` | 1,379 ms | 17 ms |
+| `users.first_name` | 2,337 ms | 45 ms |
+
+Each ticket still has its own authorization decision, resource check and attribute mask. Rows with exactly the same restriction paths reuse the set of dependent fields within that list response. Pages with many distinct policies will save less. The fixture excludes SQL, permission evaluation, React streaming and network time. Authenticated end-to-end latency remains unmeasured.
+
+### Reproduce the component measurements
+
+Run the current scripts from the repository root with the same dependencies for both revisions. Set `CHROMIUM_PATH` if Playwright needs a different Chromium executable.
+
+```bash
+for script in benchmark-self-host benchmark-ticket-redaction benchmark-table-browser; do
+  taskset -c 1 node "scripts/$script.mjs" a6eea590da
+  taskset -c 1 node "scripts/$script.mjs"
+done
+```

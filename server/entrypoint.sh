@@ -286,6 +286,9 @@ start_app() {
             # Keep the version reported by /healthz and the npm workspace PATH.
             export npm_package_version="$(node -p "require('./package.json').version")"
             export PATH="/app/server/node_modules/.bin:/app/node_modules/.bin:$PATH"
+            if [ "${ALGA_PRECOMPRESSED_ASSETS:-false}" = "true" ] && [ -f .next/alga-static/index.json ]; then
+                exec node src/lib/http/selfHostServer.mjs
+            fi
             exec next start -p 3000
         fi
         log "About to run npm start in directory: $(pwd)"

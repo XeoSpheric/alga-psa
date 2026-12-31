@@ -72,53 +72,59 @@ function applyCountryOrder(
   parts: Intl.DateTimeFormatPart[],
   dateFormat: CountryDateFormat,
 ): string {
-  const indexed = parts
-    .map((part, index) => ({ part, index }))
-    .filter(({ part }) => DATE_PART_TYPES.has(part.type));
-
-  if (indexed.length < 2) {
-    return parts.map((part) => part.value).join('');
+  // Keep the original prefix and suffix, including localized punctuation.
+  // Avoid allocating intermediate arrays and a Map for every table timestamp.
+  let first = -1;
+  let last = -1;
+  const fields: Partial<Record<DateFieldPart, string>> = {};
+  for (let i = 0; i < parts.length; i++) {
+    const { type, value } = parts[i];
+    if (type !== 'day' && type !== 'month' && type !== 'year') continue;
+    if (!/^\d+$/.test(value)) return parts.map(part => part.value).join('');
+    if (first < 0) first = i;
+    last = i;
+    fields[type] = TWO_DIGIT_PARTS.has(type) ? value.padStart(2, '0') : value;
   }
+  if (first === last) return parts.map(part => part.value).join('');
 
-  const numeric = indexed.every(({ part }) => /^\d+$/.test(part.value));
-  if (!numeric) {
-    return parts.map((part) => part.value).join('');
+  let result = '';
+  for (let i = 0; i < first; i++) result += parts[i].value;
+  let separator = '';
+  for (const type of dateFormat.order) {
+    if (fields[type] === undefined) continue;
+    result += separator + fields[type];
+    separator = dateFormat.separator;
   }
-
-  const byType = new Map(indexed.map(({ part }) => [part.type, part.value]));
-  const first = indexed[0].index;
-  const last = indexed[indexed.length - 1].index;
-
-  const reordered = dateFormat.order
-    .filter((type) => byType.has(type))
-    .map((type) => {
-      const value = byType.get(type) as string;
-      return TWO_DIGIT_PARTS.has(type) ? value.padStart(2, '0') : value;
-    })
-    .join(dateFormat.separator);
-
-  const head = parts.slice(0, first).map((part) => part.value).join('');
-  const tail = parts.slice(last + 1).map((part) => part.value).join('');
-
-  return `${head}${reordered}${tail}`;
+  for (let i = last + 1; i < parts.length; i++) result += parts[i].value;
+  return result;
 }
 
 // A calendar date always has an explicit UTC zone. Never pin the host's
 // implicit zone in a long-lived page when the viewer changes time zones.
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
+let localDateFormats: Map<string, Intl.DateTimeFormat> | undefined;
 const asciiCalendarLocales = new Map<string, boolean>();
 
 function dateFormatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  if (!options.timeZone) return new Intl.DateTimeFormat(locale, options);
+  let cache = dateFormats;
+  if (options.timeZone === undefined) {
+    // Share ICU construction across a synchronous render, then let the next
+    // render pick up any change to the host's time zone.
+    if (!localDateFormats) {
+      localDateFormats = new Map();
+      queueMicrotask(() => { localDateFormats = undefined; });
+    }
+    cache = localDateFormats;
+  }
   const key = JSON.stringify([locale, options]);
-  const cached = dateFormats.get(key);
+  const cached = cache.get(key);
   if (cached) return cached;
   const formatter = new Intl.DateTimeFormat(locale, options);
-  if (dateFormats.size >= 64) {
-    const oldest = dateFormats.keys().next().value;
-    if (oldest !== undefined) dateFormats.delete(oldest);
+  if (cache.size >= 64) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
   }
-  dateFormats.set(key, formatter);
+  cache.set(key, formatter);
   return formatter;
 }
 

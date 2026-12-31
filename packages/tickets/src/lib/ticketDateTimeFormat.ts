@@ -16,7 +16,7 @@ import { getDateFnsLocale } from '@alga-psa/ui/lib/dateFnsLocale';
 export function formatTicketDateTime(
   value: Date | string,
   locale: string,
-  timeZone: string,
+  timeZone: string | undefined,
   dateFormat?: CountryDateFormat,
   showWeekday = false,
 ): string {

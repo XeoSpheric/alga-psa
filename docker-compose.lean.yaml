@@ -8,6 +8,7 @@ services:
     image: *app-image
     environment:
       ALGA_DIRECT_NODE_START: "true"
+      ALGA_PRECOMPRESSED_ASSETS: "${ALGA_PRECOMPRESSED_ASSETS:-true}"
       DB_POOL_MIN: "0"
       DB_POOL_MAX: "${ALGA_SERVER_POOL_MAX:-6}"
       NODE_OPTIONS: "${ALGA_SERVER_NODE_OPTIONS:---max-old-space-size=1280}"

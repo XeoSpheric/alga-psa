@@ -19,6 +19,8 @@ docker image save "$ALGA_SELF_HOST_IMAGE"{,-email,-workflow,-hocuspocus,-redis,-
 
 For Enterprise, pass `enterprise` and use an `ee-` tag. The helper produces six local images. It never pushes images or starts a deployment. The setup and volume-permissions jobs use the exact server image. The other services use suffixes on the same tag. PostgreSQL retains the pinned upstream image from the base stack.
 
+To precompress JavaScript and CSS, install the repository's Rust 1.88 toolchain with Cargo and a linker on the builder. Set `ALGA_PRECOMPRESSED_ASSETS=true` when running `scripts/build-self-host-release.sh`. This step is opt-in so existing builders can keep using Node alone. The runtime image needs no Rust installation. See the [asset delivery measurements and reproduction steps](ticket-web-performance.md#precompressed-assets).
+
 Transfer the archive to staging along with the matching checkout for the Compose files, bind mounts and entrypoints. Restore a backup in isolation and set the same environment values, including the **exact** image tag. Keep production email, integrations and outbound jobs isolated during testing.
 
 ```bash
@@ -37,6 +39,7 @@ Use the EE file for Enterprise. Check setup and migration logs before admitting 
 
 - The overlay sets a 1,280 MiB V8 old-space target on the server. Native memory, young generation and subprocesses consume more. Override `ALGA_SERVER_NODE_OPTIONS` for a different heap or additional Node flags. The server tenant pool defaults to six connections here. Increase `ALGA_SERVER_POOL_MAX` if acquisitions time out.
 - Direct Node startup removes the long-lived npm parents. The web container exits on a startup crash in this mode. The standard debug path is available by setting `ALGA_DIRECT_NODE_START` to `"false"` in a final override file.
+- With direct startup the lean overlay uses the precompressed assets automatically when the image contains their index. Set `ALGA_PRECOMPRESSED_ASSETS=false` on the runtime host and recreate the server container to return to `next start` without rebuilding. Images without an index continue using `next start`.
 - `ALGA_SHARED_JOB_POLLING` enables pg-boss readiness checks for the default pgboss schema. Workers retain a 60-second fallback poll during a database or dispatcher failure. Use the stock schedule if recovery must be faster. `ALGA_BLOCKING_EMAIL_QUEUE` enables isolated Redis BLMOVE waits. V2 rechecks delayed jobs at least once per second. Both switches default off outside this overlay.
 - The build helper uses a serial server dependency pass. It skips development emulators and the separately built email service. Use the original production build script without `ALGA_SELF_HOST_BUILD` to use the normal Nx executor and its warm task cache. The serial path is intended for cold builds. Keep a persistent BuildKit cache for the Docker builders.
 

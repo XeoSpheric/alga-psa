@@ -179,6 +179,7 @@
     "marked": "^15.0.7",
     "mkdirp": "^3.0.1",
     "monaco-editor": "^0.52.2",
+    "negotiator": "^1.0.0",
     "nestjs-knex": "^2.0.0",
     "next": "16.4.6",
     "next-auth": "^5.0.0-beta.32",

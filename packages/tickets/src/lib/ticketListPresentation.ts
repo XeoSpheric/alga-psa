@@ -91,20 +91,23 @@ export function daysUntil(due: Date, now: Date): number {
 // the same way a stored filter value is translated rather than dropped.
 export function formatCategoryLabel(
   record: Pick<ITicketListItem, 'category_id' | 'subcategory_id'>,
-  categories: ITicketCategory[],
+  categories: ITicketCategory[] | ReadonlyMap<string, ITicketCategory>,
   aliases: Readonly<Record<string, string>> = {}
 ): string {
+  const lookup = (id: string) => Array.isArray(categories)
+    ? categories.find(c => c.category_id === id)
+    : categories.get(id);
   const resolveAlias = (id: string) => aliases[id] ?? id;
   const categoryId = record.category_id ? resolveAlias(record.category_id) : null;
   const subcategoryId = record.subcategory_id ? resolveAlias(record.subcategory_id) : null;
   if (!categoryId && !subcategoryId) return 'No category';
   if (subcategoryId) {
-    const subcategory = categories.find(c => c.category_id === subcategoryId);
+    const subcategory = lookup(subcategoryId);
     if (!subcategory) return 'Unknown category';
-    const parent = categories.find(c => c.category_id === subcategory.parent_category);
+    const parent = subcategory.parent_category === undefined ? undefined : lookup(subcategory.parent_category);
     return parent ? `${parent.category_name} → ${subcategory.category_name}` : subcategory.category_name;
   }
-  const category = categories.find(c => c.category_id === categoryId);
+  const category = categoryId ? lookup(categoryId) : undefined;
   if (!category) return 'Unknown category';
   return category.category_name;
 }

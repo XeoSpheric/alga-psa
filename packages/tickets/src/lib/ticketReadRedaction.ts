@@ -208,18 +208,43 @@ export function ticketRedactionKey(redactedFields: readonly string[]): string {
   return JSON.stringify([mask.dropResource, [...mask.fields].sort()]);
 }
 
+/** Create once per authorized list result. Only field dependencies are reusable. */
+export function createTicketBatchRedactor() {
+  const dependencies = new Map<string, ReadonlySet<string>>();
+  return <T extends Record<string, any>>(value: T, redactedFields: readonly string[]): T =>
+    projectTicketPayload(value, redactedFields, dependencies);
+}
+
 /** Result payload defense in depth. Database readers use the same mask before selecting values. */
 export function redactTicketReadPayload<T extends Record<string, any>>(value: T, redactedFields: readonly string[]): T {
+  return projectTicketPayload(value, redactedFields);
+}
+
+function projectTicketPayload<T extends Record<string, any>>(
+  value: T,
+  redactedFields: readonly string[],
+  dependencies?: Map<string, ReadonlySet<string>>,
+): T {
   const mask = ticketReadMask(redactedFields);
   if (mask.dropResource) return {} as T;
   if (redactedFields.length === 0) return value;
+
+  // Use the exact paths. The SQL grouping key omits individual attribute
+  // restrictions, which can also change whether description is hidden.
+  const key = dependencies ? JSON.stringify([...redactedFields]) : '';
+  let effectiveFields = dependencies?.get(key);
+  if (!effectiveFields) {
+    const fields = new Set(mask.fields);
+    for (const field of Object.keys(FIELD_ALIASES)) {
+      if (ticketReadFieldHidden(redactedFields, field)) fields.add(field);
+    }
+    effectiveFields = fields;
+    dependencies?.set(key, fields);
+  }
+
   const result: Record<string, any> = { ...value };
   if (result.attributes && typeof result.attributes === 'object' && mask.attributeKeys.size > 0) {
     result.attributes = Object.fromEntries(Object.entries(result.attributes).filter(([key]) => !mask.attributeKeys.has(key.toLocaleLowerCase())));
-  }
-  const effectiveFields = new Set(mask.fields);
-  for (const field of Object.keys(FIELD_ALIASES)) {
-    if (ticketReadFieldHidden(redactedFields, field)) effectiveFields.add(field);
   }
   for (const field of effectiveFields) {
     if (field === 'title') result.title = 'Restricted ticket';
@@ -248,7 +273,8 @@ export function redactTicketReadPayload<T extends Record<string, any>>(value: T,
   }
   for (const field of Object.keys(result)) {
     const canonical = ALIAS_TO_FIELD.get(field.toLowerCase());
-    if (!canonical || !ticketReadFieldHidden(redactedFields, canonical)) continue;
+    // Every alias maps to one of the canonical fields checked above.
+    if (!canonical || !effectiveFields.has(canonical)) continue;
     result[field] = canonical === 'title' ? 'Restricted ticket' : null;
   }
   if (mask.redactDerived) {

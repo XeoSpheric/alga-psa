@@ -8,6 +8,7 @@ node_modules
 npm-debug.log
 
 # Build outputs
+tools/next-assets/target
 dist
 build
 **/dist

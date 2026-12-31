@@ -49,6 +49,11 @@ const defaultContextValue: UIStateContextValue = {
  */
 const UIStateContext = createContext<UIStateContextValue>(defaultContextValue);
 
+// The default context also has a registerComponent function, but it is a no-op.
+export function useHasUIStateProvider(): boolean {
+  return useContext(UIStateContext) !== defaultContextValue;
+}
+
 /**
  * Props for the UIStateProvider component
  */

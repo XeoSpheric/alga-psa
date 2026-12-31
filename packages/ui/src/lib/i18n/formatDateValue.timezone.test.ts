@@ -76,3 +76,19 @@ describe('formatDateValue date-only handling (TZ=America/New_York)', () => {
     expect(isDateOnlyString(new Date('2026-09-30'))).toBe(false);
   });
 });
+
+it('refreshes the implicit zone after a synchronous batch without changing explicit zones', async () => {
+  const instant = '2026-09-30T01:00:00.000Z';
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'America/New_York';
+    expect(formatDateValue(instant, 'en', PADDED, AU)).toBe('29/09/2026');
+    expect(formatDateValue(instant, 'en', { ...PADDED, timeZone: 'UTC' }, AU)).toBe('30/09/2026');
+    await Promise.resolve();
+    process.env.TZ = 'UTC';
+    expect(formatDateValue(instant, 'en', PADDED, AU)).toBe('30/09/2026');
+    expect(formatDateValue(instant, 'en', { ...PADDED, timeZone: 'America/New_York' }, AU)).toBe('29/09/2026');
+  } finally {
+    process.env.TZ = previous;
+  }
+});

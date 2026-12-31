@@ -141,7 +141,7 @@ import {
 import { createTicketReadScopeFromRules, createTicketReadScope, type TicketReadScope } from '@alga-psa/authorization/ticketScopeAuthorization';
 import { resolveBundleNarrowingRulesForEvaluation } from '@alga-psa/authorization/bundles/service';
 import { buildTicketListItemsQuery, loadTicketRowsByReadTargets, type TicketReadTarget } from '../lib/ticketListReadProjection';
-import { redactTicketReadPayload, ticketProjectionRedactions, ticketReadMask } from '../lib/ticketReadRedaction';
+import { createTicketBatchRedactor, redactTicketReadPayload, ticketProjectionRedactions, ticketReadMask } from '../lib/ticketReadRedaction';
 import { resolveAuthorizationSubject } from '@alga-psa/authorization/subject';
 import { markAssignableAgents } from '../lib/assignableAgents';
 import { projectTicketWatchList, watchListOf, WATCHER_KINDS } from '../lib/watchListProjection';
@@ -498,11 +498,12 @@ async function filterAuthorizedTickets<T extends Partial<ITicket> & { ticket_id?
 function readableTicketListItems<T extends Partial<ITicket>>(
   reads: Array<{ ticket: T; redactedFields: string[] }>
 ): ITicketListItem[] {
+  const redact = createTicketBatchRedactor();
   return reads.flatMap(({ ticket, redactedFields }) => {
     const [item] = mapTicketListItems([ticket]);
     return ticketReadMask(redactedFields).dropResource
       ? []
-      : [redactTicketReadPayload(item as Record<string, any>, redactedFields) as ITicketListItem];
+      : [redact(item as Record<string, any>, redactedFields) as ITicketListItem];
   });
 }
 

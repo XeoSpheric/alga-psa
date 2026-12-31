@@ -161,6 +161,7 @@
       "details": "Detalhes",
       "status": "Status",
       "agent": "Agente",
+      "agentStatus": "Status do agente",
       "client": "Cliente",
       "location": "Localização",
       "actions": "Ações",
@@ -219,7 +220,6 @@
       "status": "Status",
       "type": "Tipo",
       "agent": "Agente",
-      "columns": "Colunas",
       "client": {
         "loading": "Carregando clientes…",
         "placeholder": "Cliente"
@@ -256,21 +256,6 @@
       "acceptance": {
         "any": "Qualquer aceitação"
       }
-    },
-    "columns": {
-      "select": "selecione",
-      "name": "nome",
-      "asset_tag": "etiqueta de ativo",
-      "asset_type": "tipo de ativo",
-      "details": "detalhes",
-      "status": "status",
-      "agent_status": "status do agente",
-      "client_name": "nome do cliente",
-      "location": "localização",
-      "actions": "ações",
-      "import_source": "origem da importação",
-      "held_by": "Em posse de",
-      "due": "Vencimento"
     },
     "print": {
       "title": "Ativos",
@@ -513,7 +498,6 @@
     "assetTag": "Etiqueta de ativo: {{tag}}",
     "actions": {
       "createTicket": "Adicionar ticket",
-      "menu": "Ações",
       "refreshing": "Refrescante...",
       "refreshData": "Atualizar dados",
       "rebootDevice": "Reinicializar dispositivo",

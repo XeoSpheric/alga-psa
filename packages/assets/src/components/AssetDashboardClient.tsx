@@ -8,7 +8,7 @@ import { withDataAutomationId } from '@alga-psa/ui/ui-reflection/withDataAutomat
 import { useClientDrawer } from '@alga-psa/ui';
 import { useFeatureFlag } from '@alga-psa/ui/hooks/useFeatureFlag';
 import { Card } from '@alga-psa/ui/components/Card';
-import { TableColumnChooser, TableColumnFilter } from '@alga-psa/ui/components/TableColumnControls';
+import { TableColumnFilter } from '@alga-psa/ui/components/TableColumnControls';
 import { osLabel } from '../lib/assetSignals';
 import { DataTable } from '@alga-psa/ui/components/DataTable';
 import { CustodyBadge, useCustodyBadges } from './custody/CustodyBadge';
@@ -83,7 +83,7 @@ import {
   tabToPanelParam,
   type AssetDrawerServerData,
 } from './AssetDetailDrawer.types';
-import { Monitor, Server, Smartphone, Printer, Network, Boxes, Clock, AlertTriangle, TrendingUp, MoreVertical, ChevronDown, RefreshCw, X, Settings2, Trash2, MapPin, CircleDot, UserPlus, LogIn, LogOut, Plus } from 'lucide-react';
+import { Monitor, Server, Smartphone, Printer, Network, Boxes, Clock, AlertTriangle, TrendingUp, ChevronDown, MoreVertical, RefreshCw, Settings2, Trash2, MapPin, CircleDot, UserPlus, LogIn, LogOut, Plus } from 'lucide-react';
 import { MAX_LABELS_PER_REQUEST } from '@alga-psa/types';
 import { LabelPrintDialog } from '@alga-psa/ui/components/labels/LabelPrintDialog';
 import {
@@ -111,15 +111,14 @@ import {
   type AssetListViewFilters,
   type LoadedListViews,
 } from '@alga-psa/list-views';
-import { useListViews, useOpenedListViews } from '@alga-psa/list-views/hooks';
-import { ListViewPicker } from '@alga-psa/list-views/components';
+import { useListColumns, useListViews, useOpenedListViews } from '@alga-psa/list-views/hooks';
+import { ListViewMenu } from '@alga-psa/list-views/components';
 import {
-  assetColumnsFromView,
-  assetColumnsToView,
   createAssetListViewAdapter,
   DEFAULT_ASSET_LIST_SORT,
   type AssetListLiveState,
 } from '../lib/assetListViewAdapter';
+import { assetListColumns, type AssetColumnId } from '../lib/assetListColumns';
 import {
   ASSET_LIST_PARAMS,
   ASSET_TEXT_FILTERS,
@@ -139,54 +138,13 @@ interface AssetDashboardClientProps {
   initialListViews?: LoadedListViews<AssetListViewFilters>;
 }
 
-/** The column chooser's starting selection, in display order. */
-const DEFAULT_VISIBLE_ASSET_COLUMNS = [
-  'select',
-  'name',
-  'client_name',
-  'asset_type',
-  'agent',
-  'patching',
-  'coverage',
-  'location',
-  'actions',
-] as const satisfies readonly ColumnKey[];
-
-type ColumnKey =
-  | 'select'
-  | 'name'
-  | 'os'
-  | 'serial_number'
-  | 'asset_tag'
-  | 'asset_type'
-  | 'details'
-  | 'status'
-  | 'agent_status'
-  // Composite cells (see assetListCells): each pairs a signal with its
-  // qualifier. 'agent_status' is kept as the plain single-value column so the
-  // column picker and print selection still offer the old, narrower rendering.
-  | 'agent'
-  | 'patching'
-  | 'coverage'
-  | 'client_name'
-  | 'contact_name'
-  // S36 (asset-checkout flag): replace contact_name when the flag is on.
-  | 'held_by'
-  | 'due'
-  | 'manufacturer'
-  | 'model'
-  | 'group'
-  | 'import_source'
-  | 'location'
-  | 'actions';
-
 const columnFilters = {
   name: 'name', asset_tag: 'asset_tag', serial_number: 'serial_number', asset_type: 'type',
   details: 'details', os: 'os', status: 'status', agent: 'agent', agent_status: 'agent',
   patching: 'patching', coverage: 'coverage', client_name: 'clientId', contact_name: 'contact_name',
   held_by: 'held_by', due: 'overdue', manufacturer: 'manufacturer', model: 'model',
   group: 'group', import_source: 'sourceId', location: 'location',
-} satisfies Record<Exclude<ColumnKey, 'select' | 'actions'>, keyof AssetListValues>;
+} satisfies Record<Exclude<AssetColumnId, 'select' | 'actions'>, keyof AssetListValues>;
 
 function operatingSystem(asset: Asset) {
   const device = asset.workstation ?? asset.server ?? asset.mobile_device;
@@ -251,12 +209,6 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
   const [opened] = useState(() => openAssetList(loadedViews?.view));
   // F021: status filter + bulk options come from the tenant's status registry.
   const { statuses: assetStatuses } = useAssetStatusRegistry();
-  const [visibleColumnIds, setVisibleColumnIds] = useState<ColumnKey[]>(() => assetColumnsFromView(
-    opened.columnVisibility,
-    opened.columnOrder,
-    Object.keys(opened.columnVisibility ?? {}) as ColumnKey[],
-    DEFAULT_VISIBLE_ASSET_COLUMNS,
-  ));
   const [columnSizing, setColumnSizing] = useState<Record<string, number>>(opened.columnSizing ?? {});
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [isPrintLabelsOpen, setIsPrintLabelsOpen] = useState(false);
@@ -1052,13 +1004,20 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     return t('assetDashboardClient.details.noDetails', { defaultValue: 'No details available' });
   }, [t]);
 
+  // F021: the filter list and the bulk dialog read the tenant's
+  // asset_statuses registry instead of three hardcoded slugs.
+  // One reading of a slug across every surface: the registry label wins and
+  // only an untouched builtin is translated, so a renamed status reads the
+  // same here, in the drawer and on the details page.
+
   const custodyBadges = useCustodyBadges(useMemo(() => assets.map((a) => a.asset_id), [assets]));
   const rmaBadges = useRmaBadges(useMemo(() => assets.map((a) => a.asset_id), [assets]));
 
-  const baseColumnLibrary: Record<ColumnKey, ColumnDefinition<Asset>> = useMemo(() => ({
+  const columnLibrary: Record<AssetColumnId, ColumnDefinition<Asset>> = useMemo(() => ({
     select: {
       dataIndex: 'select',
       sortable: false,
+      kind: 'selection',
       title: (
         <div
           onClick={(event) => event.stopPropagation()}
@@ -1116,14 +1075,13 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
           </div>
         );
       },
-      width: '4%',
       headerClassName: 'text-center px-4',
       cellClassName: 'relative text-center px-4'
     },
     name: {
       dataIndex: 'name',
+      kind: 'name',
       keep: 'always',
-      width: '205px',
       title: t('assetDashboardClient.table.name', { defaultValue: 'Name' }),
       render: (_value: unknown, record: Asset) => (
         <div className="truncate" title={record.name}>
@@ -1156,30 +1114,34 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     serial_number: {
       dataIndex: 'serial_number',
+      kind: 'identifier',
       title: textLabels.serial_number,
       render: (value: unknown) => <span className="font-mono">{String(value || '—')}</span>
     },
     os: {
       dataIndex: 'os',
+      kind: 'text',
       title: textLabels.os,
-      width: '220px',
       render: (_: unknown, record: Asset) => operatingSystem(record) ?? '—'
     },
     agent: {
       id: 'agent',
       dataIndex: 'agent_status',
+      kind: 'status',
       keep: 2,
       title: t('assetDashboardClient.table.agent', { defaultValue: 'Agent' }),
       render: (_: unknown, record: Asset) => <AssetAgentCell compact asset={record} now={Date.now()} />
     },
     patching: {
       dataIndex: 'patching',
+      kind: 'status',
       keep: 9,
       title: t('assetDashboardClient.table.patching', { defaultValue: 'Patching' }),
       render: (_: unknown, record: Asset) => <AssetPatchingCell compact asset={record} now={Date.now()} />
     },
     coverage: {
       dataIndex: 'coverage',
+      kind: 'status',
       keep: 8,
       title: t('assetDashboardClient.table.coverage', { defaultValue: 'Coverage' }),
       render: (_: unknown, record: Asset) => (
@@ -1188,6 +1150,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     asset_tag: {
       dataIndex: 'asset_tag',
+      kind: 'identifier',
       keep: 10,
       title: t('assetDashboardClient.table.tag', { defaultValue: 'Tag' }),
       render: (value: unknown) => (
@@ -1196,6 +1159,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     asset_type: {
       dataIndex: 'asset_type',
+      kind: 'status',
       keep: 7,
       title: t('assetDashboardClient.table.type', { defaultValue: 'Type' }),
       render: (value: string) => (
@@ -1211,6 +1175,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     details: {
       dataIndex: 'details',
+      kind: 'text',
       keep: 16,
       title: t('assetDashboardClient.table.details', { defaultValue: 'Details' }),
       render: (_: unknown, record: Asset) => (
@@ -1219,6 +1184,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     status: {
       dataIndex: 'status',
+      kind: 'status',
       keep: 3,
       title: t('assetDashboardClient.table.status', { defaultValue: 'Status' }),
       render: (value: unknown) => {
@@ -1238,6 +1204,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     agent_status: {
       dataIndex: 'agent_status',
+      kind: 'status',
       keep: 2,
       title: t('assetDashboardClient.table.agentStatus', { defaultValue: 'Agent status' }),
       render: (_: unknown, record: Asset) => {
@@ -1250,6 +1217,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     client_name: {
       dataIndex: 'client_name',
+      kind: 'person',
       keep: 1,
       title: t('assetDashboardClient.table.client', { defaultValue: 'Client' }),
       render: (_: unknown, record: Asset) => {
@@ -1276,6 +1244,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     contact_name: {
       dataIndex: 'contact_name',
+      kind: 'person',
       keep: 6,
       title: t('assetDashboardClient.table.assignedTo', { defaultValue: 'Assigned to' }),
       render: (value: unknown) => (
@@ -1286,6 +1255,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     // asset holder, the effective contact the engine keeps on assets.contact_name_id/contact_name (A5).
     held_by: {
       dataIndex: 'held_by',
+      kind: 'person',
       keep: 4,
       title: t('assetDashboardClient.table.heldBy', { defaultValue: 'Held by' }),
       render: (_: unknown, record: Asset) => {
@@ -1322,6 +1292,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     due: {
       dataIndex: 'due',
+      kind: 'date',
       keep: 5,
       title: t('assetDashboardClient.table.due', { defaultValue: 'Due' }),
       render: (_: unknown, record: Asset) => {
@@ -1344,6 +1315,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     group: {
       dataIndex: 'group',
+      kind: 'text',
       keep: 14,
       title: t('assetDashboardClient.table.group', { defaultValue: 'Group' }),
       render: (_: unknown, record: Asset) => (
@@ -1354,6 +1326,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     import_source: {
       dataIndex: 'import_source',
+      kind: 'text',
       keep: 15,
       title: t('assetDashboardClient.table.importSource', { defaultValue: 'Import source' }),
       render: (_: unknown, record: Asset) => {
@@ -1394,6 +1367,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     manufacturer: {
       dataIndex: 'manufacturer',
+      kind: 'text',
       keep: 13,
       title: t('assetDashboardClient.table.manufacturer', { defaultValue: 'Manufacturer' }),
       render: (value: unknown) => (
@@ -1402,6 +1376,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     model: {
       dataIndex: 'model',
+      kind: 'text',
       keep: 12,
       title: t('assetDashboardClient.table.model', { defaultValue: 'Model' }),
       render: (value: unknown) => (
@@ -1410,6 +1385,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     },
     location: {
       dataIndex: 'location',
+      kind: 'text',
       keep: 11,
       title: t('assetDashboardClient.table.location', { defaultValue: 'Location' }),
       render: (value: unknown) => (
@@ -1419,6 +1395,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     actions: {
       sortable: false,
       dataIndex: 'actions',
+      kind: 'actions',
       title: t('assetDashboardClient.table.actions', { defaultValue: 'Actions' }),
       render: (_: unknown, record: Asset) => (
         <DropdownMenu>
@@ -1492,42 +1469,13 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     rmaBadges,
   ]);
 
-  // S36: flag on swaps Assigned to for Held by + Due; flag off leaves exactly today's column set and order.
-  const columnLibrary = useMemo(() => Object.fromEntries(
-    Object.entries(baseColumnLibrary).filter(([key]) => (
-      checkoutEnabled ? key !== 'contact_name' : key !== 'held_by' && key !== 'due'
-    )),
-  ) as Record<ColumnKey, ColumnDefinition<Asset>>, [baseColumnLibrary, checkoutEnabled]);
-
-  useEffect(() => {
-    // A saved view shows the columns it names.
-    if (!checkoutEnabled || loadedViews?.view) return;
-    // Flag turned on: show Held by and Due by default, right after Client.
-    setVisibleColumnIds((prev) => {
-      if (prev.includes('held_by') && prev.includes('due')) return prev;
-      const withoutHeld = prev.filter((key) => key !== 'held_by' && key !== 'due' && key !== 'contact_name');
-      const anchor = ['client_name', 'name'].map((key) => withoutHeld.findIndex((column) => column === key)).find((index) => index !== -1);
-      const actionsIndex = withoutHeld.indexOf('actions');
-      const at = anchor !== undefined ? anchor + 1 : actionsIndex === -1 ? withoutHeld.length : actionsIndex;
-      return [...withoutHeld.slice(0, at), 'held_by', 'due', ...withoutHeld.slice(at)];
-    });
-  }, [checkoutEnabled, loadedViews]);
-
-  const allColumnIds = useMemo(() => Object.keys(columnLibrary) as ColumnKey[], [columnLibrary]);
-  const defaultColumns = useMemo(() => {
-    const keys: ColumnKey[] = [...DEFAULT_VISIBLE_ASSET_COLUMNS];
-    if (checkoutEnabled) keys.splice(keys.indexOf('client_name') + 1, 0, 'held_by', 'due');
-    return keys;
-  }, [checkoutEnabled]);
-  const configurable = useMemo(() => allColumnIds.filter(key => key !== 'select' && key !== 'actions'), [allColumnIds]);
-  const visible = useMemo(() => {
-    const chosen = visibleColumnIds.filter((key): key is typeof configurable[number] =>
-      key !== 'select' && key !== 'actions' && configurable.includes(key));
-    return chosen.length ? chosen : ['name'] as const;
-  }, [visibleColumnIds, configurable]);
-  const ordered = useMemo<ColumnKey[]>(() => ['select', ...visible, 'actions'], [visible]);
-  const columns = useMemo(() => ordered.map(key => columnLibrary[key]), [ordered, columnLibrary]);
   const filtersByKey = new Map(list.filters.map(bound => [bound.filter.key, bound]));
+  const columnCatalog = assetListColumns(checkoutEnabled);
+  const listColumns = useListColumns(columnCatalog, loadedViews?.view ? opened : undefined);
+  const columns = useMemo(
+    () => listColumns.value.columnOrder.map((id) => columnLibrary[id as AssetColumnId]),
+    [listColumns.value, columnLibrary],
+  );
 
   // ── Named list views ──────────────────────────────────────────────────────
   const listViewLive = useMemo<AssetListLiveState>(() => ({
@@ -1535,8 +1483,8 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
     sort: list.query.sort ?? DEFAULT_ASSET_LIST_SORT,
     pageSize: list.query.pageSize,
     columnSizing,
-    ...assetColumnsToView(ordered, allColumnIds),
-  }), [list.query, columnSizing, ordered, allColumnIds]);
+    ...listColumns.value,
+  }), [list.query, columnSizing, listColumns.value]);
 
   const { searchClients } = useClientPickerSearch();
   const [verifiedClientIds, setVerifiedClientIds] = useState<ReadonlySet<string> | undefined>(undefined);
@@ -1545,9 +1493,9 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
 
   const assetListViewAdapter = useMemo(() => createAssetListViewAdapter({
     defaultPageSize: DEFAULT_ASSET_PAGE_SIZE,
-    defaultColumns: assetColumnsToView(defaultColumns, allColumnIds),
+    columnCatalog,
     knownClientIds: verifiedClientIds,
-  }), [allColumnIds, verifiedClientIds, defaultColumns]);
+  }), [columnCatalog, verifiedClientIds]);
 
   const listViews = useListViews({
     adapter: assetListViewAdapter,
@@ -1560,12 +1508,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
         listViewParam(viewId, listViews.defaultViewId ?? loadedViews?.collection.defaultViewId),
       );
       setColumnSizing(next.columnSizing ?? {});
-      setVisibleColumnIds(assetColumnsFromView(
-        next.columnVisibility,
-        next.columnOrder,
-        allColumnIds,
-        DEFAULT_VISIBLE_ASSET_COLUMNS,
-      ));
+      listColumns.onChange(viewId ? next : undefined);
     },
     // The list writes the address, `?view=` included, so a view and its filters go there in one step.
     ownsUrl: true,
@@ -1618,7 +1561,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
   }, [listViews.isLoading, listViews.views, loadedViews, searchClients]);
 
   const printColumns = useMemo(() => (
-    createPrintColumnsFromColumnDefinitions(Object.values(columnLibrary), {
+    createPrintColumnsFromColumnDefinitions(columnCatalog.columns.map(({ id }) => columnLibrary[id as AssetColumnId]), {
       excludeColumnKeys: ['select', 'actions'],
       emptyValue: t('assetDashboardClient.print.emptyValue', { defaultValue: '-' }),
       renderers: {
@@ -1646,7 +1589,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
         location: (asset) => asset.location || t('assetDashboardClient.print.emptyValue', { defaultValue: '-' }),
       },
     })
-  ), [columnLibrary, getAgentStatusLabel, getAssetStatusLabel, getAssetTypeLabel, renderAssetDetails, t]);
+  ), [columnCatalog, columnLibrary, getAgentStatusLabel, getAssetStatusLabel, getAssetTypeLabel, renderAssetDetails, t]);
   const {
     selectedColumnKeys: selectedAssetPrintColumnKeys,
     selectedColumns: selectedAssetPrintColumns,
@@ -1722,18 +1665,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
             compact
             panelFilterKeys={list.filters.map(({ filter }) => filter.key).filter(key => !ASSET_TEXT_FILTERS.some(textKey => textKey === key))}
             controller={list}
-            end={
-              <>
-                <TableColumnChooser
-                  id="column"
-                  columns={configurable.map(key => ({ key, label: String(columnLibrary[key].title) }))}
-                  visible={visible}
-                  onChange={keys => setVisibleColumnIds(['select', ...keys, 'actions'])}
-                  onReset={() => { setVisibleColumnIds(defaultColumns); setColumnSizing({}); }}
-                />
-                <ListViewPicker id="assets-view-picker" controller={keepSavedViewsInAddress(listViews, list)} />
-              </>
-            }
+            end={<ListViewMenu id="assets-view-picker" controller={keepSavedViewsInAddress(listViews, list)} columns={listColumns} />}
           />
         </ListToolbarSurface>
 
@@ -1804,6 +1736,7 @@ export default function AssetDashboardClient({ initialAssets, initialQuery, init
             id="asset-table"
             {...list.table}
             columns={columns}
+            cellsLoading={list.loading}
             compact
             persistPageSize={false}
             showPageSizeChoice

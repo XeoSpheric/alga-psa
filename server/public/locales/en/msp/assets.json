@@ -161,6 +161,7 @@
       "details": "Details",
       "status": "Status",
       "agent": "Agent",
+      "agentStatus": "Agent status",
       "client": "Client",
       "location": "Location",
       "actions": "Actions",
@@ -219,7 +220,6 @@
       "status": "Status",
       "type": "Type",
       "agent": "Agent",
-      "columns": "Columns",
       "client": {
         "loading": "Loading clients…",
         "placeholder": "Client"
@@ -256,21 +256,6 @@
       "acceptance": {
         "any": "Any acceptance"
       }
-    },
-    "columns": {
-      "select": "select",
-      "name": "name",
-      "asset_tag": "asset tag",
-      "asset_type": "asset type",
-      "details": "details",
-      "status": "status",
-      "agent_status": "agent status",
-      "client_name": "client name",
-      "location": "location",
-      "actions": "actions",
-      "import_source": "import source",
-      "held_by": "Held by",
-      "due": "Due"
     },
     "print": {
       "title": "Assets",
@@ -513,7 +498,6 @@
     "assetTag": "Asset tag: {{tag}}",
     "actions": {
       "createTicket": "Add ticket",
-      "menu": "Actions",
       "refreshing": "Refreshing...",
       "refreshData": "Refresh data",
       "rebootDevice": "Reboot device",

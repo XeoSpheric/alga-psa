@@ -372,8 +372,6 @@ export const updateMaintenanceHistorySchema = createMaintenanceHistorySchema.par
 
 export const assetQuerySchema = z.object({
   inventory_only: z.boolean().optional(),
-  statuses: z.array(z.string()).max(100).optional(),
-  agent_statuses: z.array(z.string()).max(100).optional(),
   column_filters: z.object({
     name: z.string(), asset_tag: z.string(), serial_number: z.string(), manufacturer: z.string(),
     model: z.string(), location: z.string(), contact_name: z.string(), held_by: z.string(), group: z.string(),
@@ -387,6 +385,7 @@ export const assetQuerySchema = z.object({
   asset_type: z.string().optional(),
   asset_types: z.array(z.string().min(1)).max(100).optional(),
   status: z.string().optional(),
+  statuses: z.array(z.string().min(1)).max(100).optional(),
   ownership: z.enum(['client', 'msp']).optional(),
   in_custody: z.boolean().optional(),
   holder_kind: z.enum(['contact', 'user', 'location', 'asset', 'client']).optional(),
@@ -402,6 +401,7 @@ export const assetQuerySchema = z.object({
   search: z.string().optional(),
   source_id: z.string().optional(),
   agent_status: z.string().optional(),
+  agent_statuses: z.array(z.string().min(1)).max(20).optional(),
   rmm_managed: z.boolean().optional(),
   last_audit_result: z.enum(['present', 'missing', 'never']).optional(),
   not_audited_days: z.number().int().positive().max(3650).optional(),

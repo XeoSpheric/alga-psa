@@ -17,9 +17,15 @@ describe('the address of the asset list', () => {
 
   it('asks the server for what the filters say', () => {
     expect(assetListQuery({ ...baseline, values: { ...baseline.values, agent: ['offline', 'managed'], custody: 'no', audit: 'stale90', status: ['active'] } }))
-      .toMatchObject({ agent_status: 'offline', rmm_managed: true, in_custody: false, not_audited_days: 90, last_audit_result: undefined, status: 'active', page: 1, limit: 25 });
+      .toMatchObject({ agent_statuses: ['offline'], rmm_managed: true, in_custody: false, not_audited_days: 90, last_audit_result: undefined, statuses: ['active'], page: 1, limit: 25 });
     // Both sides of the managed choice together leave nothing out.
     expect(assetListQuery({ ...baseline, values: { agent: ['managed', 'unmanaged'] } }).rmm_managed).toBeUndefined();
+  });
+
+  it('asks the server for every ticked status and agent state', () => {
+    expect(assetListQuery({ ...baseline, values: { ...baseline.values, status: ['active', 'in_repair'], agent: ['online', 'managed', 'offline'] } }))
+      .toMatchObject({ statuses: ['active', 'in_repair'], agent_statuses: ['online', 'offline'], rmm_managed: true });
+    expect(assetListQuery(baseline)).toMatchObject({ statuses: undefined, agent_statuses: undefined });
   });
 
   it('gives a saved view the filters it had, and takes them back', () => {
@@ -40,7 +46,7 @@ describe('the address of the asset list', () => {
     const state = { ...baseline, values, sort, pageSize: 100 };
     expect(read(writeListAddress(new URLSearchParams(), ASSET_LIST_PARAMS, state, baseline).toString())).toEqual(state);
     expect(assetListQuery(state)).toMatchObject({
-      statuses: values.status, agent_statuses: values.agent, status: undefined, agent_status: undefined,
+      statuses: values.status, agent_statuses: values.agent,
       column_filters: { model: 'Latitude', os: 'Windows 11', patching: 'failed', coverage: 'expired', held_by: 'Rosa' },
       ownership: 'client', checkout_overdue: true, source_id: 'RMM-1', not_audited_days: 90,
       sort_by: 'model', sort_direction: 'asc', limit: 100,

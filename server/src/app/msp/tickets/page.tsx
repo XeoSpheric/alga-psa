@@ -453,7 +453,7 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
     // The picker loads a permission-scoped catalog on demand.
     const ticketTagPermissions = await checkTagPermissions('ticket').catch(() => null);
 
-    // Presentation gates on the `View ▾` defaults items and the row menu's
+    // Presentation gates on the view panel's defaults items and the row menu's
     // template items. One batched check instead of the two the browser made
     // (`canManageTicketViewDefaults` plus a four-action `ticket_template`
     // batch), and deliberately this check rather than a lookup in the flat

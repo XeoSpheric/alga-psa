@@ -161,6 +161,7 @@
       "details": "Dettagli",
       "status": "Stato",
       "agent": "Agente",
+      "agentStatus": "Stato agente",
       "client": "Cliente",
       "location": "Posizione",
       "actions": "Azioni",
@@ -219,7 +220,6 @@
       "status": "Stato",
       "type": "Tipo",
       "agent": "Agente",
-      "columns": "Colonne",
       "client": {
         "loading": "Caricamento clienti…",
         "placeholder": "Cliente"
@@ -256,21 +256,6 @@
       "acceptance": {
         "any": "Qualsiasi accettazione"
       }
-    },
-    "columns": {
-      "select": "selezionare",
-      "name": "nome",
-      "asset_tag": "tag asset",
-      "asset_type": "tipo di asset",
-      "details": "dettagli",
-      "status": "stato",
-      "agent_status": "stato di agente",
-      "client_name": "nome del cliente",
-      "location": "posizione",
-      "actions": "azioni",
-      "import_source": "origine importazione",
-      "held_by": "In carico a",
-      "due": "Scadenza"
     },
     "print": {
       "title": "Asset",
@@ -513,7 +498,6 @@
     "assetTag": "Tag asset: {{tag}}",
     "actions": {
       "createTicket": "Aggiungi ticket",
-      "menu": "Azioni",
       "refreshing": "Aggiornamento in corso...",
       "refreshData": "Aggiorna dati",
       "rebootDevice": "Riavvia il dispositivo",

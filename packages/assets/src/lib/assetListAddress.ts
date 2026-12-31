@@ -111,16 +111,14 @@ export function assetListQuery({ search, values, sort, page, pageSize }: Omit<Li
   return {
     search: search.trim() || undefined,
     source_id: sourceId.trim() || undefined,
-    status: status.length === 1 ? status[0] : undefined,
-    statuses: status.length > 1 ? status : undefined,
+    statuses: status.length > 0 ? status : undefined,
     column_filters: Object.fromEntries(([...ASSET_TEXT_FILTERS, 'held_by', 'coverage', 'patching'] as const).flatMap(key => {
       const value = values[key];
       return typeof value === 'string' && value.trim() ? [[key, value.trim()]] : [];
     })),
     asset_types: type.length > 0 ? type : undefined,
     client_id: clientId || undefined,
-    agent_status: agentStatuses.length === 1 ? agentStatuses[0] as AssetQueryParams['agent_status'] : undefined,
-    agent_statuses: agentStatuses.length > 1 ? agentStatuses : undefined,
+    agent_statuses: agentStatuses.length > 0 ? agentStatuses : undefined,
     rmm_managed: managed.length === 1 ? managed[0] === 'managed' : undefined,
     group_id: groupId || undefined,
     ownership: ownership || undefined,

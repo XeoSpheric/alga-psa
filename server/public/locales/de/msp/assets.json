@@ -161,6 +161,7 @@
       "details": "Details",
       "status": "Status",
       "agent": "Agent",
+      "agentStatus": "Agentenstatus",
       "client": "Kunde",
       "location": "Standort",
       "actions": "Aktionen",
@@ -219,7 +220,6 @@
       "status": "Status",
       "type": "Typ",
       "agent": "Agent",
-      "columns": "Spalten",
       "client": {
         "loading": "Kunden werden geladen…",
         "placeholder": "Kunde"
@@ -256,21 +256,6 @@
       "acceptance": {
         "any": "Beliebige Annahme"
       }
-    },
-    "columns": {
-      "select": "wählen",
-      "name": "Name",
-      "asset_tag": "Asset-Tag",
-      "asset_type": "Vermögenswerttyp",
-      "details": "Details",
-      "status": "Status",
-      "agent_status": "Agentenstatus",
-      "client_name": "Kundenname",
-      "location": "Standort",
-      "actions": "Aktionen",
-      "import_source": "Importquelle",
-      "held_by": "Gehalten von",
-      "due": "Fällig"
     },
     "print": {
       "title": "Assets",
@@ -513,7 +498,6 @@
     "assetTag": "Asset-Tag: {{tag}}",
     "actions": {
       "createTicket": "Ticket hinzufügen",
-      "menu": "Aktionen",
       "refreshing": "Wird aktualisiert...",
       "refreshData": "Daten aktualisieren",
       "rebootDevice": "Gerät neu starten",

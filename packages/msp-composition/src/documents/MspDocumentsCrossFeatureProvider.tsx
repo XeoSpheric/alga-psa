@@ -29,7 +29,6 @@ import {
 } from '@alga-psa/documents/actions/documentActions';
 import { createBlockDocument, getBlockContent, updateBlockContent } from '@alga-psa/documents/actions/documentBlockContentActions';
 import { downloadDocumentInBrowser } from '@alga-psa/documents/actions/document-download';
-import { downloadDocument, getDocumentDownloadUrl } from '@alga-psa/documents/lib/documentUtils';
 
 export function MspDocumentsCrossFeatureProvider({ children }: { children: ReactNode }) {
   const renderDocuments = useCallback(
@@ -65,9 +64,14 @@ export function MspDocumentsCrossFeatureProvider({ children }: { children: React
       renderDocumentSelector,
       renderFolderSelectorModal,
       renderDocumentStorageCard,
-      downloadDocument: async (documentUrl: string, fileName?: string, useFileSystemAPI?: boolean) =>
-        downloadDocument(documentUrl, fileName || 'document', useFileSystemAPI),
-      getDocumentDownloadUrl: async (documentId: string) => getDocumentDownloadUrl(documentId),
+      downloadDocument: async (documentUrl: string, fileName?: string, useFileSystemAPI?: boolean) => {
+        const { downloadDocument } = await import('@alga-psa/documents/lib/documentUtils');
+        return downloadDocument(documentUrl, fileName || 'document', useFileSystemAPI);
+      },
+      getDocumentDownloadUrl: async (documentId: string) => {
+        const { getDocumentDownloadUrl } = await import('@alga-psa/documents/lib/documentUtils');
+        return getDocumentDownloadUrl(documentId);
+      },
       getDocument,
       getDocumentsByEntity,
       getDocumentCountsForEntities,

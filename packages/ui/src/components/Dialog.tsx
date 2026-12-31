@@ -494,7 +494,7 @@ export function Dialog({
           aria-modal="true"
           aria-label={title || t('dialogs.defaultTitle', { defaultValue: 'Dialog' })}
           tabIndex={-1}
-          className={`relative bg-[rgb(var(--color-card))] rounded-lg shadow-lg border border-[rgb(var(--color-primary-200))] w-full ${className || 'max-w-3xl'} max-h-[90%] flex flex-col focus:outline-none`}
+          className={`relative bg-[rgb(var(--color-card))] rounded-lg shadow-md border border-[rgb(var(--color-border-200))] w-full ${className || 'max-w-3xl'} max-h-[90%] flex flex-col focus:outline-none`}
         >
           {/* Title bar */}
           {title ? (
@@ -570,7 +570,7 @@ export function Dialog({
           ref={dialogRef}
           {...withDataAutomationId(updateDialog)}
           {...(!hasDescription ? { 'aria-describedby': undefined } : {})}
-          className={`fixed top-1/2 left-1/2 bg-[rgb(var(--color-card))] rounded-lg shadow-lg border border-[rgb(var(--color-primary-200))] w-full ${className || 'max-w-3xl'} z-50 max-h-[90vh] flex flex-col`}
+          className={`fixed top-1/2 left-1/2 bg-[rgb(var(--color-card))] rounded-lg shadow-md border border-[rgb(var(--color-border-200))] w-full ${className || 'max-w-3xl'} z-50 max-h-[90vh] flex flex-col`}
           style={dialogStyle}
           onKeyDownCapture={(e) => {
             if (e.key === 'Escape') {

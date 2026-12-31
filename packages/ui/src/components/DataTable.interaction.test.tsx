@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './DropdownMenu';
@@ -51,6 +51,40 @@ function EditableTable() {
 }
 
 describe('DataTable interactive cell continuity', () => {
+  it('mounts only a clipped tooltip, supports Escape and cancels a pending hover', async () => {
+    vi.useFakeTimers();
+    const view = render(<DataTable id="clipped" data={[user]} columns={columns(vi.fn())} pagination={false} />);
+    try {
+      const cell = screen.getByText(user.name).closest('td')!.firstElementChild!;
+      const hover = () => fireEvent.pointerEnter(cell, { pointerType: 'mouse' });
+      const advance = () => act(async () => { await vi.advanceTimersByTimeAsync(750); });
+      hover();
+      await advance();
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      Object.defineProperty(cell, 'scrollWidth', { value: 200 });
+      fireEvent.pointerLeave(cell);
+      hover();
+      fireEvent.pointerLeave(cell);
+      await advance();
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      hover();
+      await advance();
+      const tooltip = document.querySelector('[role="tooltip"]');
+      expect(tooltip?.textContent).toBe(user.name);
+      expect(cell.getAttribute('aria-describedby')).toBe(tooltip?.id);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      expect(cell.hasAttribute('aria-describedby')).toBe(false);
+      fireEvent.focus(cell);
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(user.name);
+      fireEvent.blur(cell);
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the caret in a cell input when the cell gains its first text', () => {
     render(<EditableTable />);
     const input = screen.getByLabelText('Target');

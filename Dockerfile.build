@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Start with a base image and install system dependencies
 # Use Debian in both build and runtime stages so native dependencies use glibc.
 FROM node:24-bookworm-slim AS base
@@ -14,16 +15,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
-# Stage for installing dependencies (cache-friendly)
-FROM base AS deps
-# Copy package files for both root and server parts of the project
-COPY package.json package-lock.json ./
-COPY server/package.json ./server/
-COPY shared/package.json ./shared/
-COPY ee/packages/workflows/package.json ./ee/packages/workflows/
-COPY tsconfig.base.json ./
-COPY server/src/invoice-templates/assemblyscript ./server/src/invoice-templates/assemblyscript
+# BuildKit hashes the files copied from this stage. Changing application
+# source alone leaves the much more expensive npm layer reusable. Discover
+# manifests in the context so adding a workspace needs no Dockerfile edit.
+FROM base AS manifests
+RUN --mount=type=bind,target=/source \
+    cd /source && mkdir /manifests && \
+    find . -name package.json -type f -exec cp --parents -t /manifests {} +
 
+# Match the CE source tree used below.
+RUN rm -rf /manifests/ee/server
+
+FROM base AS deps
+COPY --from=manifests /manifests/ ./
+COPY package-lock.json .npmrc ./
+COPY scripts/postinstall-patches.cjs ./scripts/
+COPY scripts/lib/patch-next-flight-debug.cjs ./scripts/lib/
+COPY patches/ ./patches/
+RUN --mount=type=cache,target=/root/.npm npm install --include=optional --no-audit --no-fund
 
 # Builder stage for compiling the application
 FROM deps AS builder
@@ -48,11 +57,9 @@ RUN rm -rf /app/ee/server
 # Remove EE-specific scripts that shouldn't be in CE build
 RUN rm -f /app/server/src/scripts/check-extension.ts
 
-RUN npm install --include=optional
-
 # Build all upstream packages (shared + pre-built) via Nx (handles dependency ordering)
 WORKDIR /app
-RUN npx nx build-deps server
+RUN --mount=type=cache,target=/app/.nx/cache,id=alga-nx-ce npx nx build-deps server
 ENV USE_PREBUILT="true"
 
 # Set edition to community for proper module resolution

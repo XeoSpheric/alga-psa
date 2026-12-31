@@ -18,7 +18,7 @@ import {
 import { tenantDb } from '@alga-psa/db';
 import { getConnection } from '@alga-psa/db/tenant';
 import { formatDateValue } from './formatDateValue';
-import { formatCurrencyWithSymbol } from '@alga-psa/core/formatters';
+import { formatCurrencyWithSymbol, formatLocalizedNumber } from '@alga-psa/core/formatters';
 import type { CountryDateFormat } from '@alga-psa/core/i18n/countryDateFormat';
 
 /**
@@ -531,7 +531,7 @@ export function formatNumber(
   locale: SupportedLocale,
   options?: Intl.NumberFormatOptions,
 ): string {
-  return new Intl.NumberFormat(locale, options).format(value);
+  return formatLocalizedNumber(value, locale, options);
 }
 
 /**

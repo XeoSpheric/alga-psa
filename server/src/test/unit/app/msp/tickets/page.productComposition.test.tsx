@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getCurrentUserMock = vi.fn();
 const getCurrentUserPermissionsMock = vi.fn();
-const getUserPreferenceMock = vi.fn();
+const getPreferencesMock = vi.fn();
 const getCurrentTenantProductMock = vi.fn();
 const getConsolidatedTicketListDataMock = vi.fn();
 const getTicketingDisplaySettingsMock = vi.fn();
@@ -15,10 +15,10 @@ function MspTicketsPageClientMock() {
   return null;
 }
 
-vi.mock('@alga-psa/user-composition/actions', () => ({
+vi.mock('@alga-psa/user-composition/actions/userQueryActions', () => ({
   getCurrentUser: getCurrentUserMock,
   getCurrentUserPermissions: getCurrentUserPermissionsMock,
-  getUserPreference: getUserPreferenceMock,
+  getCurrentUserPreferencesBatch: getPreferencesMock,
 }));
 
 vi.mock('@/lib/productAccess', () => ({
@@ -57,7 +57,7 @@ describe('MSP tickets page product composition', () => {
 
     getCurrentUserMock.mockResolvedValue({ user_id: 'user-1', tenant: 'tenant-1' });
     getCurrentUserPermissionsMock.mockResolvedValue(['ticket:update']);
-    getUserPreferenceMock.mockResolvedValue(null);
+    getPreferencesMock.mockResolvedValue(null);
     getConsolidatedTicketListDataMock.mockResolvedValue({
       tickets: [],
       totalCount: 0,

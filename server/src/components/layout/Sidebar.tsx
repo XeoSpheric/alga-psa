@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { usePathname, useSearchParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import * as Tooltip from '@radix-ui/react-tooltip';
@@ -37,7 +37,6 @@ interface SidebarProps {
   menuItems?: MenuItem[];
   bottomMenuItems?: MenuItem[];
   menuSections?: NavigationSection[];
-  disableTransition?: boolean;
   mode?: NavMode;
   onBackToMain?: () => void;
   onMenuItemClick?: (href?: string) => void;
@@ -55,7 +54,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   menuItems = defaultMenuItems,
   bottomMenuItems = defaultBottomMenuItems,
   menuSections,
-  disableTransition = false,
   mode = 'main',
   onBackToMain,
   onMenuItemClick,
@@ -86,35 +84,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   const searchParams = useSearchParams();
   const router = useRouter();
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
-
-  // Track mode changes for transition animation
-  const prevModeRef = useRef<NavMode>(mode);
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const [transitionDirection, setTransitionDirection] = useState<'in' | 'out'>('in');
-
-  useEffect(() => {
-    if (prevModeRef.current !== mode) {
-      // Mode has changed - trigger transition animation
-      setTransitionDirection('out');
-      setIsTransitioning(true);
-
-      // After the exit animation, switch direction for enter animation
-      const exitTimer = setTimeout(() => {
-        setTransitionDirection('in');
-      }, 150);
-
-      // Complete the transition
-      const enterTimer = setTimeout(() => {
-        setIsTransitioning(false);
-        prevModeRef.current = mode;
-      }, 400);
-
-      return () => {
-        clearTimeout(exitTimer);
-        clearTimeout(enterTimer);
-      };
-    }
-  }, [mode]);
 
   const isSettingsMode = mode === 'settings';
   const isBillingMode = mode === 'billing';
@@ -317,9 +286,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     <aside
       ref={railRef}
       data-automation-id={sidebarAutomationId}
-      className={`bg-sidebar-bg text-sidebar-text h-screen flex flex-col relative ${
-        disableTransition ? '' : 'transition-all duration-300 ease-in-out'
-      } ${sideMenu.width(sidebarOpen)}`}
+      className={`bg-sidebar-bg text-sidebar-text h-screen flex flex-col relative ${sideMenu.width(sidebarOpen)}`}
       style={{ width: sidebarOpen ? '16rem' : '4rem' }}
     >
       <a
@@ -374,15 +341,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Swapped-nav header: the mode's own name, then the way back out. */}
       {isSubMode && (
-        <div
-          className={`px-2 pb-2 transition-all duration-200 ease-out ${
-            isTransitioning
-              ? transitionDirection === 'out'
-                ? 'opacity-0 translate-x-[-10px]'
-                : 'opacity-100 translate-x-0'
-              : 'opacity-100 translate-x-0'
-          }`}
-        >
+        <div className="px-2 pb-2">
           {sidebarOpen && modeTitle && (
             <h2
               id="sidebar-mode-title"
@@ -432,15 +391,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <nav className={`${isSubMode ? 'mt-0' : sideMenu.navTop} ${sideMenu.nav}`}>
-        <div
-          className={`transition-all duration-200 ease-out ${
-            isTransitioning
-              ? transitionDirection === 'out'
-                ? 'opacity-0 translate-x-[-10px]'
-                : 'opacity-100 translate-x-0'
-              : 'opacity-100 translate-x-0'
-          }`}
-        >
+        <div>
         {sectionsToRender.map((section, sectionIndex) => (
           <div key={section.id ?? (section.title || `nav-section-${sectionIndex}`)} className={sideMenu.section}>
             {sidebarOpen && section.title ? (
@@ -468,15 +419,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Bottom menu items - only in main mode */}
       {!isSubMode && (
-        <div
-          className={`${sideMenu.bottom} transition-all duration-200 ease-out ${
-            isTransitioning
-              ? transitionDirection === 'out'
-                ? 'opacity-0 translate-x-[-10px]'
-                : 'opacity-100 translate-x-0'
-              : 'opacity-100 translate-x-0'
-          }`}
-        >
+        <div className={sideMenu.bottom}>
           <div className={sideMenu.section}>
             <ul className={sideMenu.list}>
               {translatedBottomMenuItems.map((item) => renderMenuItem(item, 'bottom-menu'))}

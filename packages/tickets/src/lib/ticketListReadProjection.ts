@@ -33,7 +33,7 @@ export async function loadTicketRowsByReadTargets(
   for (const group of groups.values()) {
     const mask = ticketReadMask(group.redactedFields);
     if (mask.dropResource) continue;
-    const rows = await buildTicketListItemsQuery(trx, tenant, baseQuery.clone(), audience, group.redactedFields, childScope)
+    const rows = await buildTicketListItemsQuery(trx, tenant, baseQuery.clone(), audience, group.redactedFields, childScope, group.ids)
       .whereIn('t.ticket_id', group.ids)
       .clearOrder();
     loaded.push(...rows);
@@ -49,7 +49,8 @@ export function buildTicketListItemsQuery(
   baseQuery: Knex.QueryBuilder,
   audience: TagDisplayAudience,
   redactedFields: readonly string[] = [],
-  childScope?: TicketReadScope
+  childScope?: TicketReadScope,
+  scopedTicketIds?: readonly string[],
 ): Knex.QueryBuilder {
   const mask = ticketReadMask(redactedFields);
   const ticketColumn = (name: string, type = 'text') => {
@@ -73,6 +74,9 @@ export function buildTicketListItemsQuery(
       trx.raw('array_agg(DISTINCT tc.client_id) FILTER (WHERE tc.client_id IS NOT NULL) as child_client_ids')
     )
     .whereNotNull('tc.master_ticket_id');
+  if (scopedTicketIds && scopedTicketIds.length > 0) {
+    rawBundleStats.whereIn('tc.master_ticket_id', scopedTicketIds as string[]);
+  }
   const bundleStats = childScope ? childScope.apply(rawBundleStats, 'tc') : rawBundleStats;
   bundleStats
     .groupBy('tc.master_ticket_id', 'tc.tenant')
@@ -91,6 +95,9 @@ export function buildTicketListItemsQuery(
     )
     .groupBy('tr.ticket_id', 'tr.tenant')
     .as('ags');
+  if (scopedTicketIds && scopedTicketIds.length > 0) {
+    additionalAgents.whereIn('tr.ticket_id', scopedTicketIds as string[]);
+  }
 
   db.tenantJoin(additionalAgents, 'users as uu', 'tr.additional_user_id', 'uu.user_id', {
     type: 'left',

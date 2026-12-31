@@ -27,7 +27,7 @@ export const sideMenu = {
    */
   section: 'px-2 mt-1 first:mt-0',
   sectionLabel: (first: boolean) =>
-    `text-xs uppercase tracking-wide text-sidebar-text/60 px-2 mb-2 ${first ? 'mt-0' : 'mt-6'}`,
+    `text-xs font-medium text-sidebar-text/75 px-2 mb-2 ${first ? 'mt-0' : 'mt-6'}`,
   /** Stands in for the section label in the collapsed menu. */
   sectionDivider: (first: boolean) => `h-px bg-sidebar-text/20 ${first ? 'mt-0 mb-3' : 'my-3'}`,
   list: 'space-y-1',

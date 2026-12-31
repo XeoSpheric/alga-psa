@@ -4,7 +4,6 @@
  * are predicates only (`filters.where`). `buildTicketListBaseQuery` compiles this group (plus
  * `filters.where`) and contains no hand-written filter SQL of its own.
  */
-import { Temporal } from '@js-temporal/polyfill';
 import type { PredicateClause, PredicateGroup } from '@alga-psa/predicates';
 import { TICKET_ASSIGNEE_ME, type ITicketListFilters } from '@alga-psa/types';
 import { shouldApplyOpenOnlyStatusFilter, parseTicketStatusFilterValue } from './ticketStatusFilter';
@@ -30,11 +29,78 @@ const clause = (path: string, operator: PredicateClause['operator'], value?: Pre
 
 const or = (clauses: PredicateGroup['clauses']): PredicateGroup => ({ join: 'or', clauses });
 
+const zonedPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getZonedParts(ms: number, timeZone: string) {
+  let formatter = zonedPartsFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    if (zonedPartsFormatters.size >= 64) {
+      zonedPartsFormatters.delete(zonedPartsFormatters.keys().next().value!);
+    }
+    zonedPartsFormatters.set(timeZone, formatter);
+  }
+  const parts = formatter.formatToParts(new Date(ms));
+  let year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+  for (const part of parts) {
+    const num = Number(part.value);
+    if (part.type === 'year') year = num;
+    else if (part.type === 'month') month = num;
+    else if (part.type === 'day') day = num;
+    else if (part.type === 'hour') hour = num === 24 ? 0 : num;
+    else if (part.type === 'minute') minute = num;
+    else if (part.type === 'second') second = num;
+  }
+  return { year, month, day, hour, minute, second };
+}
+
+function zonedMidnightUtcMs(year: number, month: number, day: number, timeZone: string): number {
+  const guess = Date.UTC(year, month - 1, day, 0, 0, 0);
+  const p1 = getZonedParts(guess, timeZone);
+  const offset1 = Date.UTC(p1.year, p1.month - 1, p1.day, p1.hour, p1.minute, p1.second) - guess;
+  let candidate = guess - offset1;
+  const p2 = getZonedParts(candidate, timeZone);
+  const offset2 = Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, p2.second) - candidate;
+  if (offset2 !== offset1) {
+    candidate = guess - offset2;
+  }
+  return candidate;
+}
+
+function formatIsoInstant(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.000Z$/, 'Z');
+}
+
 /** Resolves the `today` preset into [start, end) for the zone. */
 export function todayRange(nowIso: string, timeZone: string): { startIso: string; endIso: string } {
-  const zonedNow = Temporal.Instant.from(nowIso).toZonedDateTimeISO(timeZone);
-  const start = zonedNow.startOfDay();
-  return { startIso: start.toInstant().toString(), endIso: start.add({ days: 1 }).toInstant().toString() };
+  const nowMs = Date.parse(nowIso);
+  if (timeZone === 'UTC' || timeZone === 'Etc/UTC') {
+    const d = new Date(nowMs);
+    const startMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    return {
+      startIso: formatIsoInstant(startMs),
+      endIso: formatIsoInstant(startMs + 86_400_000),
+    };
+  }
+  const { year, month, day } = getZonedParts(nowMs, timeZone);
+  const startMs = zonedMidnightUtcMs(year, month, day, timeZone);
+  const nextDay = new Date(Date.UTC(year, month - 1, day + 1));
+  const endMs = zonedMidnightUtcMs(
+    nextDay.getUTCFullYear(),
+    nextDay.getUTCMonth() + 1,
+    nextDay.getUTCDate(),
+    timeZone,
+  );
+  return { startIso: formatIsoInstant(startMs), endIso: formatIsoInstant(endMs) };
 }
 
 export function ticketFiltersToPredicates(
@@ -137,14 +203,14 @@ export function ticketFiltersToPredicates(
   }
 
   if (filters.dueDateFilter && filters.dueDateFilter !== 'all') {
-    const now = Temporal.Instant.from(context.nowIso);
+    const nowMs = Date.parse(context.nowIso);
     switch (filters.dueDateFilter) {
       case 'overdue':
         all.push(clause('due_date', 'lt', context.nowIso));
         break;
       case 'upcoming':
         all.push(clause('due_date', 'gte', context.nowIso));
-        all.push(clause('due_date', 'lte', now.add({ hours: 24 * 7 }).toString()));
+        all.push(clause('due_date', 'lte', formatIsoInstant(nowMs + 7 * 86_400_000)));
         break;
       case 'today': {
         const { startIso, endIso } = todayRange(context.nowIso, context.timeZone);

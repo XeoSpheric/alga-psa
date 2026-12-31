@@ -8,11 +8,11 @@ import { type NavMode } from "@/config/menuConfig";
 import SidebarWithFeatureFlags from "./SidebarWithFeatureFlags";
 import Header from "./Header";
 import Body from "./Body";
-import { DrawerProvider } from "@alga-psa/ui";
+import { DrawerProvider } from "@alga-psa/ui/context/DrawerContext";
 import { StopwatchProvider } from '@alga-psa/scheduling/providers/StopwatchProvider';
 import { ConfirmationDialog } from '@alga-psa/ui/components/ConfirmationDialog';
 import { useTranslation } from '@alga-psa/ui/lib/i18n/client';
-import { savePreference } from '@alga-psa/ui/lib';
+import { savePreference } from '@alga-psa/ui/lib/cookies';
 import { QuickAskProvider } from './QuickAskContext';
 
 const RightSidebar = dynamic(() => import('./RightSidebar'), { ssr: false });
@@ -119,16 +119,6 @@ export default function DefaultLayout({
 
   // Sidebar collapsed state
   const [sidebarCollapsed, setSidebarCollapsedState] = useState<boolean>(initialSidebarCollapsed);
-
-  const [disableTransition, setDisableTransition] = useState(true);
-
-  // Enable transitions after initial render
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      setDisableTransition(false);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, []);
 
   const setSidebarCollapsed = (value: boolean | ((prev: boolean) => boolean)) => {
     setSidebarCollapsedState(prev => {
@@ -458,7 +448,6 @@ export default function DefaultLayout({
           directoryShell={directoryShell}
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
-          disableTransition={disableTransition}
           mode={sidebarMode}
           onBackToMain={handleBackToMain}
           onMenuItemClick={handleMenuItemClick}

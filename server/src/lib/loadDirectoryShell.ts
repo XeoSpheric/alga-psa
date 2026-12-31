@@ -20,7 +20,7 @@ import { getTelephonyCallLinkState } from '@alga-psa/integrations/actions/integr
 import { getLicenseStatus } from '@/lib/actions/licenseManagementActions';
 
 import { getMyStopwatch } from '@alga-psa/scheduling/actions';
-import { getQueueMetricsAction } from '@alga-psa/jobs/actions/job-actions';
+import { getJobActivityAction } from '@alga-psa/jobs/actions/job-actions';
 import { getCoManagedPurchaseDiscoveryAction } from '@enterprise/lib/actions/coManagedPurchaseDiscoveryActions';
 import { getActivePlatformNotifications } from '@enterprise/lib/platformNotifications/actions';
 import { getIntegrationHealthAlerts } from '@alga-psa/integrations/actions';
@@ -69,7 +69,7 @@ export function loadDirectoryShell(userId: string, tenant: string, selfHost: Pro
         .catch(() => ({ notifications: [] as InboxSeedNotification[], unread_count: 0, unread_high: 0 })),
     },
     stopwatch: getMyStopwatch().catch(() => null),
-    jobMetrics: getQueueMetricsAction().catch(() => null),
+    jobMetrics: getJobActivityAction().catch(() => null),
     // Only what the banner renders crosses to the browser; the detail page reads the full notice itself.
     platformNotices: getActivePlatformNotifications()
       .then((notices) => notices.map(({ notification_id, banner_content, variant }) => ({ notification_id, banner_content, variant })))

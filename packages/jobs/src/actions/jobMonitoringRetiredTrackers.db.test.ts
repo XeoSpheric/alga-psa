@@ -1,8 +1,9 @@
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import knexFactory, { type Knex } from 'knex';
 import { JobStatus } from '../types/job';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { getJobDetailsWithHistory, getQueueMetricsAction } from './job-actions';
+import { getJobActivityAction, getJobDetailsWithHistory, getQueueMetricsAction } from './job-actions';
 
 const { tenant, database } = vi.hoisted(() => ({
   tenant: '17a1e844-0caf-4023-a27c-e035c0bd42e7',
@@ -105,4 +106,53 @@ describe('job monitoring retirement marker', () => {
       byRunner: { temporal: 5, pgboss: 0 },
     });
   });
+
+  it('counts only visible work and recent failures in the shell', async () => {
+    const recent = new Date();
+    const old = new Date(Date.now() - 25 * 3600_000);
+    const failed = { tenant, type: 'failed', status: 'failed', runner_type: 'pgboss', created_at: old };
+    await db('jobs').insert([
+      { ...failed, updated_at: recent },
+      { ...failed, updated_at: old },
+      { ...failed, updated_at: null },
+      { ...failed, updated_at: recent, tenant: randomUUID() },
+      { ...failed, updated_at: recent, metadata: {
+        retiredLegacyMaintenanceTracker: { reason: 'legacy-temporal-maintenance-schedule-retired' },
+      } },
+    ]);
+    const { active, queued, failedLast24h } = await getQueueMetricsAction();
+    expect(failedLast24h).toBe(1);
+    expect(await getJobActivityAction()).toEqual({ active, queued, failedLast24h });
+  });
+
+  it.runIf(process.env.BENCHMARK_JOB_ACTIVITY === '1')('benchmarks the two shell queries', async () => {
+    const migration = require(path.join(__dirname, '../../../..', 'server', 'migrations', '20261230194500_index_job_activity.cjs'));
+    async function measure(action: () => Promise<unknown>) {
+      await action();
+      const samples = [];
+      for (let i = 0; i < 15; i++) {
+        const start = performance.now();
+        await action();
+        samples.push(performance.now() - start);
+      }
+      return samples.sort((a, b) => a - b)[7];
+    }
+    let previous = 0;
+    for (const history of [100_000, 1_000_000]) {
+      await db.raw(`INSERT INTO jobs (tenant, type, status, runner_type, created_at, updated_at)
+        SELECT ?, 'import', 'completed', 'pgboss', now(), now() FROM generate_series(1, ?::integer)`,
+      [tenant, history - previous]);
+      previous = history;
+      await db.raw('ANALYZE jobs');
+      const beforeMs = await measure(getQueueMetricsAction);
+      await migration.up(db);
+      await migration.up(db);
+      await db.raw('ANALYZE jobs');
+      const afterMs = await measure(getJobActivityAction);
+      const { active, queued, failedLast24h } = await getQueueMetricsAction();
+      expect(await getJobActivityAction()).toEqual({ active, queued, failedLast24h });
+      process.stdout.write(JSON.stringify({ history, beforeMs, afterMs }) + '\n');
+      await migration.down(db);
+    }
+  }, 120000);
 });

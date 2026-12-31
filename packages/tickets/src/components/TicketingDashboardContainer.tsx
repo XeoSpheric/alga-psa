@@ -24,7 +24,7 @@ import { IBoard } from '@alga-psa/types';
 import type { TicketingDisplaySettings } from '../actions/ticketDisplaySettings';
 import { useUserPreference } from '@alga-psa/user-composition/hooks';
 import { useTranslation } from '@alga-psa/ui/lib/i18n/client';
-import { useTicketFormOptions, type TicketFormOptions } from '../hooks/useTicketFormOptions';
+import type { TicketFormOptions } from '../hooks/useTicketFormOptions';
 import {
   isTicketStatusOpenFilter,
   shouldApplyOpenOnlyStatusFilter,
@@ -251,6 +251,8 @@ interface TicketingDashboardContainerProps {
   initialFilterLocationsClientId?: string | null;
   /** Loaded for the same client as the locations. */
   initialFilterContactGroups?: WhereContactGroupOption[];
+  filterOptions?: React.ComponentProps<typeof TicketingDashboard>['filterOptions'];
+  boardSummary?: React.ComponentProps<typeof TicketingDashboard>['boardSummary'];
   initialBoardStats?: Record<string, BoardListStats> | null;
   initialBoardIdentities?: BoardIdentity[] | null;
   initialCanManageViewDefaults?: boolean;
@@ -283,6 +285,8 @@ export default function TicketingDashboardContainer({
   initialFilterLocations,
   initialFilterLocationsClientId = null,
   initialFilterContactGroups,
+  filterOptions,
+  boardSummary,
   initialBoardStats,
   initialBoardIdentities,
   initialCanManageViewDefaults,
@@ -308,13 +312,9 @@ export default function TicketingDashboardContainer({
   const defaultSortBy = initialFilters?.sortBy ?? 'entered_at';
   const defaultSortDirection = initialFilters?.sortDirection ?? 'desc';
 
-  // Use cached form options (two-phase: sessionStorage → server)
-  // initialFormOptions or consolidatedData.options populates the cache on first load
-  const { options: cachedFormOptions } = useTicketFormOptions(
-    initialFormOptions ?? consolidatedData.options ?? null
-  );
-  // Effective options: cached hook result, or fall back to server-provided consolidated data
-  const effectiveOptions = cachedFormOptions ?? consolidatedData.options;
+  // The server already resolved these for the current user and board scope.
+  // Keep the object identity and avoid a sessionStorage round trip on hydration.
+  const effectiveOptions = initialFormOptions ?? consolidatedData.options;
 
   const emptyMetadata: TicketListMetadata = { agentAvatarUrls: {}, teamAvatarUrls: {}, ticketTags: {} };
   const [isLoading, setIsLoading] = useState(false);
@@ -1113,9 +1113,10 @@ export default function TicketingDashboardContainer({
       setStoredActiveBoard('');
     }
 
-    // Debounce the fetch: cancel any pending debounced fetch and schedule a new one.
-    // This prevents N concurrent server requests when the user rapidly clicks filters
-    // (e.g., unselecting agents one by one). Only the final state triggers a fetch.
+    // Coalesce same-tick updates (e.g. a filter edit followed immediately by
+    // navigating away) without stacking an artificial 300 ms wait on top of the
+    // search box's own debounce or discrete filter/board clicks. Stale responses
+    // from rapid successive clicks are already discarded by latestFetchRequestIdRef.
     if (filterFetchTimeoutRef.current) {
       clearTimeout(filterFetchTimeoutRef.current);
     }
@@ -1127,7 +1128,7 @@ export default function TicketingDashboardContainer({
       filterFetchTimeoutRef.current = setTimeout(() => {
         filterFetchTimeoutRef.current = null;
         void fetchTicketsRef.current(mergedFilters, 1, pageSize);
-      }, 300);
+      }, 0);
     }
   }, [
     pageSize,
@@ -1385,6 +1386,8 @@ export default function TicketingDashboardContainer({
         initialFilterLocations={initialFilterLocations}
         initialFilterLocationsClientId={initialFilterLocationsClientId}
         initialFilterContactGroups={initialFilterContactGroups}
+        filterOptions={filterOptions}
+        boardSummary={boardSummary}
         initialBoardStats={initialBoardStats}
         initialBoardIdentities={initialBoardIdentities}
         initialCanManageViewDefaults={initialCanManageViewDefaults}

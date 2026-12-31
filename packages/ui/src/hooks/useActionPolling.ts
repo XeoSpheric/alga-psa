@@ -9,6 +9,7 @@ import {
 interface ActionPollingOptions {
   intervalMs: number;
   enabled?: boolean;
+  pauseWhenHidden?: boolean;
   runImmediately?: boolean;
   maxBackoffMs?: number;
   onError?: (error: unknown, retryDelayMs: number) => void;
@@ -28,6 +29,7 @@ export function useActionPolling(
   {
     intervalMs,
     enabled = true,
+    pauseWhenHidden = false,
     runImmediately = true,
     maxBackoffMs = intervalMs * 16,
     onError,
@@ -115,18 +117,28 @@ export function useActionPolling(
     }
 
     let cancelled = false;
+    let dueAt: number | undefined;
+    const hidden = () => pauseWhenHidden && document.hidden;
 
     const schedule = (delayMs: number) => {
       if (cancelled || haltedRef.current) {
         return;
       }
 
+      dueAt = Date.now() + delayMs;
+      if (hidden()) return;
       timerRef.current = setTimeout(() => {
+        timerRef.current = null;
         void poll();
       }, delayMs);
     };
 
     const poll = async () => {
+      if (hidden()) {
+        dueAt ??= Date.now();
+        return;
+      }
+      dueAt = undefined;
       const result = await executeAction();
       if (cancelled || result.outcome === 'halted') {
         return;
@@ -139,6 +151,14 @@ export function useActionPolling(
       );
     };
 
+    // Preserve the original deadline (including retry backoff). An in-flight
+    // request owns its next deadline, so visibility changes cannot duplicate it.
+    const onVisibilityChange = () => {
+      clearTimer();
+      if (dueAt !== undefined && !hidden()) schedule(Math.max(0, dueAt - Date.now()));
+    };
+    if (pauseWhenHidden) document.addEventListener('visibilitychange', onVisibilityChange);
+
     if (runImmediately) {
       void poll();
     } else {
@@ -147,9 +167,10 @@ export function useActionPolling(
 
     return () => {
       cancelled = true;
+      if (pauseWhenHidden) document.removeEventListener('visibilitychange', onVisibilityChange);
       clearTimer();
     };
-  }, [clearTimer, enabled, executeAction, intervalMs, maxBackoffMs, runImmediately]);
+  }, [clearTimer, enabled, executeAction, intervalMs, maxBackoffMs, pauseWhenHidden, runImmediately]);
 
   return { runNow };
 }

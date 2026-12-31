@@ -53,8 +53,8 @@ import { resolveCurrentUserGrants } from '../../lib/auth/currentUserGrants';
 import { checkAccountManagementPermission } from '@alga-psa/auth/actions/permission-actions';
 import { isSelfHostLicensingAction } from '@alga-psa/licensing/actions/license-actions';
 import { NINEMINDS_PORTAL_URL } from '@/lib/ninemindsPortal';
-import type { JobMetrics } from '@alga-psa/jobs/actions/job-actions';
-import { getQueueMetricsAction } from '@alga-psa/jobs/actions/job-actions';
+import type { JobActivity } from '@alga-psa/jobs/actions/job-actions';
+import { getJobActivityAction } from '@alga-psa/jobs/actions/job-actions';
 import { analytics } from '@alga-psa/analytics/client';
 import { QuickCreateDialog, QuickCreateType } from './QuickCreateDialog';
 import { useProduct } from '@/context/ProductContext';
@@ -523,7 +523,7 @@ const QuickCreateMenu: React.FC<{
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
           <div className="px-3 py-2">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+            <p className="text-xs font-medium text-[rgb(var(--color-text-600))]">
               {t('header.quickCreate.heading', { defaultValue: 'Create' })}
             </p>
           </div>
@@ -640,26 +640,20 @@ const ResourcesMenu: React.FC<{ t: HeaderTranslator; userEmail?: string }> = ({ 
 
 const JobActivityIndicator: React.FC<{
   t: HeaderTranslator;
-  initialMetrics?: PromiseLike<JobMetrics | null>;
+  initialMetrics?: PromiseLike<JobActivity | null>;
 }> = ({ t, initialMetrics }) => {
   const router = useRouter();
   const pendingInitialMetrics = useRef(initialMetrics);
-  const [metrics, setMetrics] = useState<JobMetrics | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
-
+  const [metrics, setMetrics] = useState<JobActivity | null>(null);
   const fetchMetrics = useCallback(async () => {
-    setLoading(true);
-    try {
-      const initial = pendingInitialMetrics.current;
-      pendingInitialMetrics.current = undefined;
-      const data = await (initial ?? getQueueMetricsAction());
-      setMetrics(data);
-    } finally {
-      setLoading(false);
-    }
+    const initial = pendingInitialMetrics.current;
+    pendingInitialMetrics.current = undefined;
+    const data = await (initial ?? getJobActivityAction());
+    setMetrics(previous => previous?.active === data?.active && previous?.queued === data?.queued
+      && previous?.failedLast24h === data?.failedLast24h ? previous : data);
   }, []);
 
-  useActionPolling(fetchMetrics, { intervalMs: 15000 });
+  useActionPolling(fetchMetrics, { intervalMs: 15000, pauseWhenHidden: true });
 
   const activeJobs = metrics?.active ?? 0;
   // The dot is labelled "Failed last 24h", so it must use the time-bounded
@@ -695,24 +689,24 @@ const JobActivityIndicator: React.FC<{
           </p>
         </div>
         <DropdownMenuSeparator />
-        <div className="px-3 py-2 space-y-2">
+        <div className="px-3 py-2 space-y-2 tabular-nums">
           <div className="flex items-center justify-between text-sm">
             <span className="text-gray-600">
               {t('header.jobs.active', { defaultValue: 'Active jobs' })}
             </span>
-            <span className="font-medium text-gray-900">{loading ? '—' : activeJobs}</span>
+            <span className="font-medium text-gray-900">{!metrics ? '—' : activeJobs}</span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-gray-600">
               {t('header.jobs.queued', { defaultValue: 'Queued jobs' })}
             </span>
-            <span className="font-medium text-gray-900">{loading ? '—' : metrics?.queued ?? 0}</span>
+            <span className="font-medium text-gray-900">{!metrics ? '—' : metrics?.queued ?? 0}</span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-gray-600">
               {t('header.jobs.failedLast24h', { defaultValue: 'Failed last 24h' })}
             </span>
-            <span className={`font-medium ${failedJobs > 0 ? 'text-amber-600' : 'text-gray-900'}`}>{loading ? '—' : failedJobs}</span>
+            <span className={`font-medium ${failedJobs > 0 ? 'text-amber-600' : 'text-gray-900'}`}>{!metrics ? '—' : failedJobs}</span>
           </div>
         </div>
         <DropdownMenuSeparator />

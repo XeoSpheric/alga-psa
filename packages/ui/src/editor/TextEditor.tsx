@@ -14,6 +14,7 @@ import {
   getDefaultReactSlashMenuItems,
 } from "@blocknote/react";
 import { BlockNoteView } from '@blocknote/mantine';
+import { BlockNoteMantineTheme } from './BlockNoteMantineTheme';
 import './blocknote-styles.css';
 import {
   BlockNoteEditor,
@@ -691,6 +692,7 @@ export default function TextEditor({
           }
         }}
       >
+        <BlockNoteMantineTheme>
         <BlockNoteView
           editor={editor}
           theme={blockNoteTheme}
@@ -725,6 +727,7 @@ export default function TextEditor({
             />
           )}
         </BlockNoteView>
+        </BlockNoteMantineTheme>
       </div>
       {snippets && (
         <SnippetPicker

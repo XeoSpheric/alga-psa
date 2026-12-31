@@ -168,7 +168,8 @@ export async function getEntityImageUrlsBatch(
   entityType: EntityType,
   entityIds: string[],
   tenant: string,
-  logoVariant: EntityLogoVariant = 'default'
+  logoVariant: EntityLogoVariant = 'default',
+  existingKnex?: Knex | Knex.Transaction,
 ): Promise<Map<string, string | null>> {
   const result = new Map<string, string | null>();
 
@@ -180,62 +181,37 @@ export async function getEntityImageUrlsBatch(
   }
 
   try {
-    const { knex } = await createTenantKnex(tenant);
-    const tenantScopedTable = (table: string) => tenantDb(knex, tenant).table(table);
+    const conn = existingKnex ?? (await createTenantKnex(tenant)).knex;
+    const scopedDb = tenantDb(conn, tenant);
 
-    // Get all associations in one query
-    const associations = await tenantScopedTable('document_associations')
-      .select('entity_id', 'document_id')
-      .whereIn('entity_id', entityIds)
+    // Resolve association -> document -> image file in one tenant-scoped JOIN
+    // instead of three sequential round trips (and reuse an active transaction
+    // when the caller passes one, avoiding nested pool acquisitions).
+    const query = scopedDb.table('document_associations as da');
+    scopedDb.tenantJoin(query, 'documents as d', 'da.document_id', 'd.document_id', {
+      rootTenantColumn: 'da.tenant',
+    });
+    scopedDb.tenantJoin(query, 'external_files as ef', 'd.file_id', 'ef.file_id', {
+      rootTenantColumn: 'da.tenant',
+    });
+    const rows = await query
+      .select('da.entity_id', 'd.file_id', 'd.updated_at')
+      .whereIn('da.entity_id', entityIds)
       .andWhere({
-        entity_type: entityType,
-        is_entity_logo: true,
-        entity_logo_variant: logoVariant
-      }) as Array<{ entity_id: string; document_id: string }>;
-
-    if (associations.length === 0) {
-      return result;
-    }
-
-    // Get all documents in one query, including updated_at for cache busting
-    const documentIds = associations.map(a => a.document_id);
-    const documents = await tenantScopedTable('documents')
-      .select('document_id', 'file_id', 'updated_at')
-      .whereIn('document_id', documentIds) as Array<{
-        document_id: string;
+        'da.entity_type': entityType,
+        'da.is_entity_logo': true,
+        'da.entity_logo_variant': logoVariant,
+      })
+      .where('ef.mime_type', 'like', 'image/%') as Array<{
+        entity_id: string;
         file_id: string | null;
         updated_at: Date | string | null;
       }>;
 
-    // LEVERAGE: pattern entity-image-url-batch — same assoc -> documents -> external_files batch lives in packages/user-composition/src/lib/avatarUtils.ts
-    // Create maps for quick lookup
-    const docToFileMap = new Map(documents.map(d => [d.document_id, { file_id: d.file_id, updated_at: d.updated_at }]));
-    const entityToDocMap = new Map(associations.map(a => [a.entity_id, a.document_id]));
-
-    // Resolve every referenced file in ONE query (constant query count regardless
-    // of how many entities were passed), instead of one external_files lookup each.
-    const fileIds = Array.from(
-      new Set(documents.map(d => d.file_id).filter((id): id is string => Boolean(id)))
-    );
-    const imageFileIds = new Set<string>();
-    if (fileIds.length > 0) {
-      const files = await tenantScopedTable('external_files')
-        .select('file_id', 'mime_type')
-        .whereIn('file_id', fileIds) as Array<{ file_id: string; mime_type: string | null }>;
-      for (const file of files) {
-        if (file.mime_type?.startsWith('image/')) {
-          imageFileIds.add(file.file_id);
-        }
-      }
-    }
-
-    // Build URLs in memory; only existing image files get one (same as getImageUrlCore).
-    for (const [entityId, documentId] of entityToDocMap) {
-      const docInfo = docToFileMap.get(documentId);
-      if (docInfo?.file_id && imageFileIds.has(docInfo.file_id)) {
-        // Add the document's updated_at timestamp for cache busting
-        const timestamp = docInfo.updated_at ? new Date(docInfo.updated_at).getTime() : 0;
-        result.set(entityId, `/api/documents/view/${docInfo.file_id}?t=${timestamp}`);
+    for (const row of rows) {
+      if (row.file_id) {
+        const timestamp = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+        result.set(row.entity_id, `/api/documents/view/${row.file_id}?t=${timestamp}`);
       }
     }
 
@@ -257,9 +233,10 @@ export async function getEntityImageUrlsBatch(
  */
 export async function getClientLogoUrlsBatch(
   clientIds: string[],
-  tenant: string
+  tenant: string,
+  existingKnex?: Knex | Knex.Transaction,
 ): Promise<Map<string, string | null>> {
-  return getEntityImageUrlsBatch('client', clientIds, tenant);
+  return getEntityImageUrlsBatch('client', clientIds, tenant, 'default', existingKnex);
 }
 
 /**
@@ -267,7 +244,8 @@ export async function getClientLogoUrlsBatch(
  */
 export async function getContactAvatarUrlsBatch(
   contactIds: string[],
-  tenant: string
+  tenant: string,
+  existingKnex?: Knex | Knex.Transaction,
 ): Promise<Map<string, string | null>> {
-  return getEntityImageUrlsBatch('contact', contactIds, tenant);
+  return getEntityImageUrlsBatch('contact', contactIds, tenant, 'default', existingKnex);
 }

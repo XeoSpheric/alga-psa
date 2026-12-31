@@ -1,0 +1,36 @@
+# Use last with the prebuilt base and CE or EE files. The server, setup and
+# permissions helper must use the same release. Build the five other images on
+# the builder too, so updates on the small host can use "up --no-build".
+x-app-image: &app-image "${ALGA_SELF_HOST_IMAGE:?Set ALGA_SELF_HOST_IMAGE to a tagged fork image}"
+
+services:
+  server:
+    image: *app-image
+    environment:
+      ALGA_DIRECT_NODE_START: "true"
+      DB_POOL_MIN: "0"
+      DB_POOL_MAX: "${ALGA_SERVER_POOL_MAX:-6}"
+      NODE_OPTIONS: "${ALGA_SERVER_NODE_OPTIONS:---max-old-space-size=1280}"
+      ALGA_SHARED_JOB_POLLING: "true"
+      ALGA_TICKET_REFERENCE_CACHE: "${ALGA_TICKET_REFERENCE_CACHE:-true}"
+      ALGA_BLOCKING_EMAIL_QUEUE: "true"
+  setup:
+    image: *app-image
+  runtime-permissions:
+    image: *app-image
+  email-service:
+    image: "${ALGA_SELF_HOST_IMAGE}-email"
+    environment:
+      ALGA_BLOCKING_EMAIL_QUEUE: "true"
+  workflow-worker:
+    image: "${ALGA_SELF_HOST_IMAGE}-workflow"
+    environment:
+      ALGA_DIRECT_NODE_START: "true"
+  hocuspocus:
+    image: "${ALGA_SELF_HOST_IMAGE}-hocuspocus"
+    environment:
+      ALGA_DIRECT_NODE_START: "true"
+  redis:
+    image: "${ALGA_SELF_HOST_IMAGE}-redis"
+  pgbouncer:
+    image: "${ALGA_SELF_HOST_IMAGE}-pgbouncer"

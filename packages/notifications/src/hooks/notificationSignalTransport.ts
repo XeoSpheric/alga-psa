@@ -1,5 +1,5 @@
-import * as Y from 'yjs';
-import { HocuspocusProvider } from '@hocuspocus/provider';
+import type * as Y from 'yjs';
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { requestNotificationLiveToken } from './notificationLiveToken';
 
 const MAX_RECONNECT_DELAY = 30000;
@@ -110,13 +110,18 @@ function openTransport(
       }
 
       setStatus('available');
-      ydoc = new Y.Doc();
+      const [YModule, { HocuspocusProvider: ProviderCtor }] = await Promise.all([
+        import('yjs'),
+        import('@hocuspocus/provider'),
+      ]);
+      if (disposed) return;
+      ydoc = new YModule.Doc();
       const onConnectionLost = () => {
         if (disposed || provider !== next) return;
         setConnected(false);
         backoff();
       };
-      const next: HocuspocusProvider = new HocuspocusProvider({
+      const next: HocuspocusProvider = new ProviderCtor({
         url,
         name: `notification-signals:${tenant}:${userId}`,
         document: ydoc,

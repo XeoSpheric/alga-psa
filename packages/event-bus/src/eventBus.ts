@@ -240,6 +240,7 @@ export class EventBus {
   private processingEvents: boolean = false;
   private defaultChannel: string;
   private closed = false;
+  private lastPendingSweepAt = 0;
   private blockingReader: Awaited<ReturnType<typeof createRedisClient>> | null = null;
 
   private async stopBlockingRead(): Promise<void> {
@@ -532,9 +533,9 @@ export class EventBus {
         // Add a "hard" timeout as a safety net and force a client reset if we exceed it.
         const hardTimeoutMs = Math.max(config.eventBus.blockingTimeout + 10000, 15000);
         let didHardTimeout = false;
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
         const hardTimeoutPromise = new Promise<null>((resolve) => {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const timeoutHandle: any = setTimeout(() => {
+          timeoutHandle = setTimeout(() => {
             didHardTimeout = true;
             resolve(null);
           }, hardTimeoutMs);
@@ -544,7 +545,8 @@ export class EventBus {
           }
         });
 
-        const streamEntries = await Promise.race([readPromise, hardTimeoutPromise]);
+        const streamEntries = await Promise.race([readPromise, hardTimeoutPromise])
+          .finally(() => clearTimeout(timeoutHandle));
 
         // A read may settle after close. It must not reset the replacement
         // instance's connection or deliver through the old subscriptions.
@@ -594,7 +596,14 @@ export class EventBus {
         }
 
         this.consecutiveNoGroup = 0;
-        await this.claimPendingMessages(subscriptionLookup);
+        // An idle loop sweeps once per blocking timeout. Hold a busy one to the
+        // same cadence rather than re-checking every stream after every batch:
+        // a message is only claimable after claimTimeout, so nothing is found sooner.
+        const isIdle = !streamEntries;
+        if (isIdle || Date.now() - this.lastPendingSweepAt >= config.eventBus.blockingTimeout) {
+          this.lastPendingSweepAt = Date.now();
+          await this.claimPendingMessages(subscriptionLookup);
+        }
         setImmediate(processEvents);
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -769,13 +778,24 @@ export class EventBus {
       const config = getRedisConfig();
       const subscriptions = Array.from(subscriptionLookup.values());
 
-      for (const { stream } of subscriptions) {
-        const pendingInfo = await client.xPending(
-          stream,
-          config.eventBus.consumerGroup
-        );
+      // Issued together so the client pipelines them into one round trip; one
+      // await per stream made this the bulk of an idle server's Redis traffic.
+      const pendingByStream = await Promise.allSettled(
+        subscriptions.map(({ stream }) => client.xPending(stream, config.eventBus.consumerGroup))
+      );
 
-        if (pendingInfo.pending > 0) {
+      for (const [index, { stream }] of subscriptions.entries()) {
+        const result = pendingByStream[index];
+        if (result.status === 'rejected') {
+          if (isNoGroupError(result.reason)) {
+            this.invalidateConsumerGroups([stream]);
+            logger.warn('[EventBus] NOGROUP while claiming pending messages; consumer group will be recreated', { stream });
+          } else {
+            logger.error('[EventBus] Pending check failed', { stream, error: result.reason });
+          }
+          continue;
+        }
+        if (result.value.pending > 0) {
           const pendingMessages = await client.xPendingRange(
             stream,
             config.eventBus.consumerGroup,

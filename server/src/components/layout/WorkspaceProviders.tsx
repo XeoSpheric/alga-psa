@@ -11,7 +11,7 @@ const ClientMarketplaceAllocationsPanel = dynamic<ClientMarketplaceAllocationsPa
   () => import('@enterprise/components/marketplace/ClientMarketplaceAllocationsPanel'),
   { ssr: false }
 );
-import { DrawerOutlet } from "@alga-psa/ui";
+import { DrawerOutlet } from "@alga-psa/ui/context/DrawerContext";
 import { ActivityDrawerProvider } from "@alga-psa/msp-composition/user-activities/ActivityDrawerProvider";
 import { SchedulingProviderWithCallbacks } from '@alga-psa/scheduling/providers/SchedulingProviderWithCallbacks';
 // Keep granular msp-composition imports: package index barrels pull broad feature trees

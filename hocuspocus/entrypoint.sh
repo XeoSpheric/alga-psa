@@ -116,6 +116,9 @@ main() {
     wait_for_redis
 
     log "Starting Hocuspocus..."
+    if [ "${ALGA_DIRECT_NODE_START:-false}" = "true" ]; then
+        exec gosu nodejs node server.js
+    fi
     exec gosu nodejs npm start
 }
 

@@ -2,10 +2,19 @@
 
 import React, { useCallback } from 'react';
 import TicketingDashboardContainer from '@alga-psa/tickets/components/TicketingDashboardContainer';
-import ClientQuickView from '@alga-psa/clients/components/clients/ClientQuickView';
-import ContactDetailsView from '@alga-psa/clients/components/contacts/ContactDetailsView';
+import dynamic from 'next/dynamic';
 import type { IClient, IContact } from '@alga-psa/types';
-import { MspClientQuickViewProvider } from '../clients/MspClientQuickViewProvider';
+
+// Drawer-only components and their cross-feature provider stay out of the
+// initial ticket list bundle until a technician opens a client or contact drawer.
+const TicketClientDetailsDrawer = dynamic(
+  () => import('./MspTicketEntityDrawers').then((mod) => mod.TicketClientDetailsDrawer),
+  { ssr: false },
+);
+const TicketContactDetailsDrawer = dynamic(
+  () => import('./MspTicketEntityDrawers').then((mod) => mod.TicketContactDetailsDrawer),
+  { ssr: false },
+);
 
 type MspTicketsPageClientProps = Omit<
   React.ComponentProps<typeof TicketingDashboardContainer>,
@@ -14,31 +23,18 @@ type MspTicketsPageClientProps = Omit<
 
 export default function MspTicketsPageClient(props: MspTicketsPageClientProps) {
   const renderClientDetails = useCallback(({ id, client }: { id: string; client: IClient }) => {
-    return (
-      <MspClientQuickViewProvider>
-        <ClientQuickView id={id} client={client} isInDrawer={true} quickView={true} />
-      </MspClientQuickViewProvider>
-    );
+    return <TicketClientDetailsDrawer id={id} client={client} />;
   }, []);
 
   const renderContactDetails = useCallback(
     ({ id, contact, clients, userId }: { id: string; contact: IContact; clients: IClient[]; userId?: string }) => {
       return (
-        // The contact drawer can open the owning client's quick view from its
-        // client row, so it needs the same lightweight cross-feature provider.
-        <MspClientQuickViewProvider>
-          <ContactDetailsView
-            id={id}
-            initialContact={contact}
-            clients={clients}
-            isInDrawer={true}
-            userId={userId}
-            quickView={true}
-            showDocuments={false}
-            showInteractions={true}
-            clientReadOnly={true}
-          />
-        </MspClientQuickViewProvider>
+        <TicketContactDetailsDrawer
+          id={id}
+          contact={contact}
+          clients={clients}
+          userId={userId}
+        />
       );
     },
     []

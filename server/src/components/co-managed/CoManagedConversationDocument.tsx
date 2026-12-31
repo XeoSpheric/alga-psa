@@ -5,6 +5,7 @@ import { en, de, es, fr, it, nl, pl, pt } from '@blocknote/core/locales';
 import { useOptionalI18n } from '@alga-psa/ui/lib/i18n/client';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
+import { BlockNoteMantineTheme } from '@alga-psa/ui/editor/BlockNoteMantineTheme';
 import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
 import { useAppTheme } from '@alga-psa/ui/hooks/useAppTheme';
 import type { CoManagedRichTextDocument } from '@alga-psa/co-managed/conversationRichText';
@@ -37,9 +38,11 @@ export default function CoManagedConversationDocument({ id, label, document, edi
   }, [dictionary]);
   return <div className="min-w-0" data-keyboard-shortcuts-editor-root={editable || undefined}>
     {label && <p id={`${id}-label`} className="mb-2 text-sm font-medium">{label}</p>}
+    <BlockNoteMantineTheme>
     <BlockNoteView editor={editor} editable={editable} theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       id={id} aria-labelledby={label ? `${id}-label` : undefined} emojiPicker={false}
       onChange={() => onChange?.(editor.document)}
       className="min-w-0 break-words [&_.ProseMirror]:min-w-0 [&_.ProseMirror_a]:text-[rgb(var(--badge-info-text))] [&_.ProseMirror_a]:underline" />
+    </BlockNoteMantineTheme>
   </div>;
 }

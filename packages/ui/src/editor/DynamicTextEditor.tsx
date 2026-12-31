@@ -1,11 +1,6 @@
-import { useEffect, useState, MutableRefObject } from 'react';
-import {
-  useCreateBlockNote,
-} from "@blocknote/react";
-import { BlockNoteView } from '@blocknote/mantine';
-import './blocknote-styles.css';
-import { 
-  BlockNoteEditor, 
+import { MutableRefObject } from 'react';
+import type {
+  BlockNoteEditor,
   PartialBlock,
 } from '@blocknote/core';
 

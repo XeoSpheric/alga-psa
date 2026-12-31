@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { CallLinkProvider, TELEPHONY_CONNECTION_CHANGED } from '@alga-psa/ui/components/CallLink';
+import { CallLinkProvider, TELEPHONY_CONNECTION_CHANGED } from '@alga-psa/ui/components/CallLinkContext';
 import {
   createTelephonyCallIntent,
   getTelephonyCallLinkState,

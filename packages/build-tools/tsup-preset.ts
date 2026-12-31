@@ -98,6 +98,9 @@ export function makeConfig(opts: PresetOptions = {}): Options {
     esbuildOptions(options) {
       // Unbundled imports keep their original paths. JSON must be emitted at
       // those paths, and native Node requires the source's import attributes.
+      // The self-host builder reuses esbuild across packages. Its default
+      // working directory otherwise remains the first package it compiled.
+      options.absWorkingDir = process.cwd();
       options.outbase = 'src';
       options.assetNames = '[dir]/[name]';
       options.supported = { ...options.supported, 'import-attributes': true };

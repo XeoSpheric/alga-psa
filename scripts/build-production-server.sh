@@ -44,8 +44,18 @@ phase() { # <name> — report the previous phase's duration and start the next
 phase "assemblyscript invoice templates"
 npm run build:assemblyscript
 
-phase "upstream packages (nx build-deps server)"
-npx nx build-deps server
+if [[ "${ALGA_SELF_HOST_BUILD:-0}" == 1 ]]; then
+  phase "production dependencies (serial)"
+  node scripts/build-self-host-deps.mjs
+  # Respect Next's host-aware default on an off-box builder.
+  if [[ "${NEXT_BUILD_CPUS:-}" == 1 ]]; then
+    export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"
+  fi
+  export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+else
+  phase "upstream packages (nx build-deps server)"
+  npx nx build-deps server
+fi
 # ee/server/Dockerfile refuses to package without the runtime exports that the
 # appliance onboarding seeds import (@alga-psa/db, which imports @alga-psa/core).
 if [ ! -f packages/db/dist/index.js ]; then (cd packages/db && npm run build); fi

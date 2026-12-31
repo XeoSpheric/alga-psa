@@ -142,7 +142,7 @@ const SidebarCollapsedFlyout: React.FC<SidebarCollapsedFlyoutProps> = ({
           onPointerEnter={clearHoverTimer}
           onPointerLeave={closeAfterHoverDelay}
         >
-          <p className="px-4 pb-1 text-xs uppercase tracking-wide text-subMenu-text/60">{label}</p>
+          <p className="px-4 pb-1 text-xs font-medium text-subMenu-text/75">{label}</p>
           <ul className={sideMenu.list}>
             {subItems.map((subItem) => (
               <li key={subItem.name}>

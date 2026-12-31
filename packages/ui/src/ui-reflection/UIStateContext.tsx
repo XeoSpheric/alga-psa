@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { io, Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import { PageState, UIComponent } from './types';
 import { createUIStateRegistry, UIStateRegistry } from './uiStateRegistry';
 
@@ -92,23 +92,14 @@ export function UIStateProvider({ children, initialPageState }: {
   const socketRef = useRef<Socket | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const maxReconnectAttempts = 5;
-  const timerRef = useRef<number | undefined>(undefined);
 
   // Initialize and manage Socket.IO connection
   useEffect(() => {
-    const initializeSocket = () => {
-      // Check if AI backend is enabled via environment variable
-      const aiBackendEnabled = process.env.NEXT_PUBLIC_AI_BACKEND_ENABLED === 'true';
-
-      if (!aiBackendEnabled) {
-        console.log('🔌 [UI-STATE] AI Backend disabled - skipping Socket.IO connection');
-        console.log('🔌 [UI-STATE] UI reflection system active: window.__UI_STATE__ available for test automation');
-        return;
-      }
-      
-      if (socketRef.current?.connected) {
-        return; // Reuse existing connection
-      }
+    if (process.env.NEXT_PUBLIC_AI_BACKEND_ENABLED !== 'true') return;
+    let disposed = false;
+    const initializeSocket = async () => {
+      const { io } = await import('socket.io-client');
+      if (disposed) return;
 
       if (!socketRef.current && reconnectAttemptsRef.current < maxReconnectAttempts) {
         const aiBackendUrl = process.env.NEXT_PUBLIC_AI_BACKEND_URL || 'http://localhost:4000';
@@ -167,10 +158,13 @@ export function UIStateProvider({ children, initialPageState }: {
       }
     };
 
-    initializeSocket();
+    void initializeSocket().catch(error => {
+      if (!disposed) console.error('[UI-STATE] Failed to initialize Socket.IO', error);
+    });
 
     // Cleanup function
     return () => {
+      disposed = true;
       if (socketRef.current) {
         socketRef.current.close();
         socketRef.current = null;
@@ -197,6 +191,7 @@ export function UIStateProvider({ children, initialPageState }: {
 
   // Periodic UI state sync every 3 seconds to ensure server stays in sync
   useEffect(() => {
+    if (!isConnected) return;
     const sendPeriodicUpdate = () => {
       if (socketRef.current?.connected && pageState) {
         socketRef.current.emit('UI_STATE_UPDATE', pageState);
@@ -205,9 +200,6 @@ export function UIStateProvider({ children, initialPageState }: {
 
     // Send periodic updates every 3 seconds
     const intervalId = setInterval(sendPeriodicUpdate, 3000);
-    
-    // Send immediate update when this effect starts
-    sendPeriodicUpdate();
     
     return () => clearInterval(intervalId);
   }, [isConnected]); // Re-establish interval when connection changes
@@ -229,7 +221,12 @@ export function UIStateProvider({ children, initialPageState }: {
     registryRef.current = createUIStateRegistry({ onPublish: setPageState });
   }
   const registry = registryRef.current;
-  activeRegistry = registry;
+  useEffect(() => {
+    activeRegistry = registry;
+    return () => {
+      if (activeRegistry === registry) activeRegistry = null;
+    };
+  }, [registry]);
 
   const registerComponent = useCallback((component: UIComponent | undefined) => {
     registry.register(component);

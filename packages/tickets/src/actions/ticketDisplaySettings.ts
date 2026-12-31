@@ -1,5 +1,6 @@
 'use server'
 
+import { ticketReferenceData } from '../lib/ticketReferenceCache';
 import { createTenantKnex, tenantDb } from '@alga-psa/db';
 import { hasPermission } from '@alga-psa/auth/rbac';
 import { withAuth } from '@alga-psa/auth';
@@ -45,13 +46,14 @@ export const getTicketingDisplaySettings = withAuth(async (_user, { tenant }): P
   // Prefer dedicated column if present; fallback to nested settings for backward compatibility
   try {
     const { knex } = await createTenantKnex();
-    const row = await tenantDb(knex, tenant)
-      .table('tenant_settings')
-      .select('ticket_display_settings', 'settings')
-      .first();
-    const fromColumn = (row?.ticket_display_settings as any) || {};
-    const nested = ((row?.settings as any)?.ticketing?.display) || {};
-    const display = Object.keys(fromColumn).length ? fromColumn : nested;
+    const display = await ticketReferenceData(knex, tenant, 'display', null, async () => {
+      const row = await tenantDb(knex, tenant)
+        .table('tenant_settings')
+        .select('ticket_display_settings', 'settings')
+        .first();
+      const column = row?.ticket_display_settings || {};
+      return Object.keys(column).length ? column : row?.settings?.ticketing?.display || {};
+    });
 
     return {
       showWeekday: resolveShowWeekday(display),

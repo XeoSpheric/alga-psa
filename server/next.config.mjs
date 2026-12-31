@@ -212,6 +212,13 @@ const buildCpus = parsePositiveInt(process.env.NEXT_BUILD_CPUS) ?? Math.min(4, h
 const memoryBasedWorkersCount = truthyEnv(process.env.NEXT_BUILD_MEMORY_BASED_WORKERS_COUNT);
 
 const nextConfig = {
+  compress: true,
+  async headers() {
+    return ['/fonts/:path*', '/images/:path*'].map(source => ({
+      source,
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }],
+    }));
+  },
   // Keep development output out of the production `.next` directory. A build
   // can clear `.next` while the board-managed dev server is running; separating
   // the outputs prevents its route manifests and compiled pages from diverging.
@@ -607,6 +614,8 @@ const nextConfig = {
     // caches the upstream package builds; development keeps its filesystem cache.
     if (!dev) {
       config.cache = false;
+      // Bound outstanding module transforms when compiling on one core.
+      if (process.env.ALGA_SELF_HOST_BUILD === '1' && buildCpus === 1) config.parallelism = 4;
     } else {
       // Preserve Next's cache version and maxMemoryGenerations: 0, since Next
       // manages development's in-memory cache itself.
@@ -1367,7 +1376,9 @@ const nextConfig = {
     webpackBuildWorker: true,
     // Only trace the finished server bundle concurrently. Keep the webpack
     // compilers sequential and the page-generation worker limit unchanged.
-    parallelServerBuildTraces: truthyEnv(process.env.NEXT_PARALLEL_SERVER_BUILD_TRACES),
+    parallelServerBuildTraces: process.env.NEXT_PARALLEL_SERVER_BUILD_TRACES === undefined
+      ? process.env.ALGA_SELF_HOST_BUILD === '1' && !isEE && buildCpus > 1
+      : truthyEnv(process.env.NEXT_PARALLEL_SERVER_BUILD_TRACES),
     // Intern shared source strings and avoid keeping both strings and buffers.
     webpackMemoryOptimizations: true,
     // Disable server source maps (RSC + server actions). Build-only — does

@@ -1,7 +1,8 @@
 'use client'; // Added directive
 
-import React, { useMemo, useRef, useEffect, useState } from 'react';
+import React, { useMemo, useRef, useEffect, useState, useContext } from 'react';
 import { useRegisterUIComponent } from '../ui-reflection/useRegisterUIComponent';
+import { UIStateContext } from '../ui-reflection/UIStateContext';
 import { DataTableComponent, AutomationProps, TextComponent } from '../ui-reflection/types';
 import { useRegisterChild } from '../ui-reflection/useRegisterChild';
 import {
@@ -32,7 +33,10 @@ import { ReflectionContainer } from '../ui-reflection/ReflectionContainer';
 import { cn } from '../lib/utils';
 import Pagination from './Pagination';
 import { Button } from './Button';
-import { Tooltip } from './Tooltip';
+import '../styles/data-table.css';
+import { Tooltip, tooltipSurface } from './Tooltip';
+import { createPortal } from 'react-dom';
+import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 import { useTranslation } from '../lib/i18n/client';
 import { useDataTablePageSizePreference } from './DataTablePreferences';
 import { usePersistedTableState } from './usePersistedTableState';
@@ -192,45 +196,63 @@ const isEditableElement = (element: HTMLElement): boolean => (
   element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable
 );
 
-// Shows the custom Tooltip only when the content is actually truncated. The open state is
-// controlled and vetoed in onOpenChange so overflow is measured lazily (on hover) — no tooltip
-// is shown for content that fits.
-const OverflowTooltip = ({ text, children, className }: OverflowTooltipProps) => {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-
-  const handleOpenChange = (next: boolean) => {
-    if (!next) {
-      setOpen(false);
-      return;
-    }
-    const element = contentRef.current;
-    if (!text || !element) {
-      return;
-    }
-    // A cell the user is typing in owns its surface: never cover the field.
-    const active = document.activeElement as HTMLElement | null;
-    if (active && element.contains(active) && isEditableElement(active)) {
-      return;
-    }
-    if (hasOverflow(element)) {
-      setOpen(true);
-    }
-  };
-
-  // The wrapper is unconditional, even with nothing to show. Swapping between a
-  // bare div and a Tooltip-wrapped one when the text appears or disappears is a
-  // change of element type at that slot, so React remounts the cell's children:
-  // an editable cell lost its input — and the caret with it — on the keystroke
-  // that first gave the cell any text.
-  return (
-    <Tooltip content={text ?? ''} open={open} onOpenChange={handleOpenChange}>
-      <div ref={contentRef} className={className}>
-        {children}
-      </div>
-    </Tooltip>
+// Only allocate a floating element, observers and document handlers for the
+// truncated cell in use. Keep children mounted across edits and hover changes.
+function CellTooltip({ anchor, text, close, cancelClose, delayClose }: {
+  anchor: HTMLDivElement;
+  text: string;
+  close: () => void;
+  cancelClose: () => void;
+  delayClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  useEffect(() => {
+    const box = ref.current!;
+    let disposed = false;
+    const stop = autoUpdate(anchor, box, async () => {
+      const { x, y } = await computePosition(anchor, box, {
+        strategy: 'fixed', placement: 'top', middleware: [offset(6), flip(), shift({ padding: 8 })],
+      });
+      if (!disposed) Object.assign(box.style, { left: x + 'px', top: y + 'px', visibility: 'visible' });
+    });
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    anchor.setAttribute('aria-describedby', id);
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', close);
+    return () => {
+      disposed = true;
+      stop();
+      anchor.removeAttribute('aria-describedby');
+      document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', close);
+    };
+  }, [anchor, id, close]);
+  return createPortal(
+    <div id={id} ref={ref} role="tooltip" onPointerEnter={cancelClose} onPointerLeave={delayClose}
+      className={`${tooltipSurface} fixed invisible max-w-[min(32rem,90vw)] break-words`}>
+      {text}
+    </div>, document.body,
   );
-};
+}
+
+interface CellTooltipHandlers {
+  onPointerEnter: React.PointerEventHandler<HTMLDivElement>;
+  onPointerLeave: React.PointerEventHandler<HTMLDivElement>;
+  onPointerDown: React.PointerEventHandler<HTMLDivElement>;
+  onFocus: React.FocusEventHandler<HTMLDivElement>;
+  onBlur: React.FocusEventHandler<HTMLDivElement>;
+}
+
+const CELL_BASE_CLASS =
+  'h-8 max-w-0 overflow-hidden border-r border-[rgb(var(--color-border-200)/0.7)] px-3 py-1.5 text-[13px] leading-4 text-[rgb(var(--color-text-700))] align-middle first:pl-4 last:border-r-0 last:pr-4';
+
+function readCellTooltipText(element: HTMLDivElement): string {
+  if (element.dataset.noTip !== undefined) return '';
+  return element.dataset.tip ?? element.textContent ?? '';
+}
 
 const OverflowTooltipSpan = ({ text, children, className }: OverflowTooltipProps) => {
   const contentRef = useRef<HTMLSpanElement>(null);
@@ -270,47 +292,213 @@ interface ReflectedTableCellProps {
   content: string;
   children: React.ReactNode;
   className?: string;
-  style?: React.CSSProperties;
+  width: number;
+  tooltipHandlers: CellTooltipHandlers;
 }
 
-const ReflectedTableCell = ({ 
-  id, 
-  content, 
-  children, 
-  className, 
-  style 
-}: ReflectedTableCellProps) => {
-  // Register the cell with UI reflection system
+function renderCellSurface(
+  id: string,
+  content: string,
+  children: React.ReactNode,
+  className: string | undefined,
+  width: number,
+  tooltipHandlers: CellTooltipHandlers,
+) {
+  const tooltipText = content && content !== 'N/A' ? content : undefined;
+  const noTip = tooltipText === undefined ? '' : undefined;
+  const explicitTip =
+    tooltipText !== undefined && (typeof children !== 'string' || children !== tooltipText)
+      ? tooltipText
+      : undefined;
+
+  return (
+    <td
+      className={className}
+      style={{ width }}
+      data-automation-id={id}
+    >
+      <div
+        className="alga-table-content"
+        data-tip={explicitTip}
+        data-no-tip={noTip}
+        onPointerEnter={tooltipHandlers.onPointerEnter}
+        onPointerLeave={tooltipHandlers.onPointerLeave}
+        onPointerDown={tooltipHandlers.onPointerDown}
+        onFocus={tooltipHandlers.onFocus}
+        onBlur={tooltipHandlers.onBlur}
+      >
+        {children}
+      </div>
+    </td>
+  );
+}
+
+// Fast-path cell when UIStateProvider is not mounted: zero hooks per cell.
+const LeanTableCell = React.memo(function LeanTableCell({
+  id,
+  content,
+  children,
+  className,
+  width,
+  tooltipHandlers,
+}: ReflectedTableCellProps) {
+  return renderCellSurface(id, content, children, className, width, tooltipHandlers);
+});
+
+// Pass primitive content and width directly so a parent update can skip static
+// cells. A custom renderer returning a fresh element still gets its latest props.
+const ReflectedTableCell = React.memo(function ReflectedTableCell({
+  id,
+  content,
+  children,
+  className,
+  width,
+  tooltipHandlers,
+}: ReflectedTableCellProps) {
   const updateCellMetadata = useRegisterChild<TextComponent>({
     id: id || '__skip_registration_cell',
     type: 'text',
     text: content
   });
-  
-  // Only update metadata when content changes
+
+  // Skip the redundant mount-time update; registerComponent already stored `content`.
+  const prevContentRef = useRef(content);
   useEffect(() => {
-    if (updateCellMetadata && content) {
-      updateCellMetadata({ text: content });
+    if (prevContentRef.current !== content) {
+      prevContentRef.current = content;
+      if (updateCellMetadata && content) {
+        updateCellMetadata({ text: content });
+      }
     }
   }, [content, updateCellMetadata]);
-  
-  const tooltipText = content && content !== 'N/A' ? content : undefined;
 
-  return (
-    <td
-      className={className}
-      style={style}
-      data-automation-id={id}
-    >
-      <OverflowTooltip
-        text={tooltipText}
-        className="min-w-0 overflow-hidden whitespace-nowrap [&_.break-all]:![overflow-wrap:normal] [&_.break-all]:![word-break:normal] [&_.break-words]:![overflow-wrap:normal] [&_.flex-wrap]:!flex-nowrap [&_a]:block [&_a]:max-w-full [&_a]:overflow-hidden [&_a]:text-ellipsis [&_a]:!text-[rgb(var(--color-text-800))] [&_a]:!whitespace-nowrap [&_a]:![overflow-wrap:normal] [&_a]:![word-break:normal] [&_a:hover]:!text-[rgb(var(--color-primary-700))] [&_button]:max-w-full [&_button]:overflow-hidden [&_button]:text-ellipsis [&_button]:!whitespace-nowrap"
-      >
-        {children}
-      </OverflowTooltip>
-    </td>
-  );
-};
+  return renderCellSurface(id, content, children, className, width, tooltipHandlers);
+});
+
+interface DataTableRowProps<T extends object> {
+  row: Row<T>;
+  rowData: T;
+  rowId: string;
+  rowIndex: number;
+  tableId?: string;
+  columnsById: Map<string, ColumnDefinition<T>>;
+  compact: boolean;
+  hasUiState: boolean;
+  onRowClick?: (row: T) => void;
+  handleRowClick: (e: React.MouseEvent, row: Row<T>) => void;
+  rowClassName?: (row: T) => string;
+  rowProps?: (row: T, index: number) => React.HTMLAttributes<HTMLTableRowElement> | undefined;
+  expandedRowRender?: (row: T, index: number) => React.ReactNode;
+  tooltipHandlers: CellTooltipHandlers;
+  columnSizing: ColumnSizingState;
+  columnVisibility?: Record<string, boolean>;
+  columnOrder?: string[];
+  rawColumns: ColumnDefinition<T>[];
+}
+
+const DataTableRow = React.memo(
+  function DataTableRow<T extends object>({
+    row,
+    rowData,
+    rowId,
+    rowIndex,
+    tableId,
+    columnsById,
+    compact,
+    hasUiState,
+    onRowClick,
+    handleRowClick,
+    rowClassName,
+    rowProps,
+    expandedRowRender,
+    tooltipHandlers,
+  }: DataTableRowProps<T>) {
+    const extraRowClass = typeof rowClassName === 'function' ? rowClassName(rowData) : '';
+    const extraRowProps = typeof rowProps === 'function' ? rowProps(rowData, rowIndex) : undefined;
+    const expanded = expandedRowRender ? expandedRowRender(rowData, rowIndex) : null;
+    const visibleCells = row.getVisibleCells();
+    const visibleCellCount = visibleCells.length;
+    const CellComponent = hasUiState ? ReflectedTableCell : LeanTableCell;
+
+    return (
+      <>
+        <tr
+          {...extraRowProps}
+          onClick={onRowClick ? (e) => handleRowClick(e, row) : undefined}
+          className={`
+                    bg-[rgb(var(--color-card))]
+                    ${onRowClick ? 'hover:bg-[rgb(var(--color-border-50)/0.82)] cursor-pointer' : 'cursor-default'}
+                    focus-within:bg-[rgb(var(--color-border-50)/0.82)]
+                    ${compact ? 'even:bg-[rgb(var(--color-table-row-alt)/0.55)] [&>td]:py-0.5' : ''}
+                    ${extraRowClass}
+                  `}
+        >
+          {visibleCells.map((cell, cellIndex): React.JSX.Element => {
+            const columnId = cell.column.columnDef.id || cell.column.id;
+            const cellValue = cell.getValue();
+            const columnDef = columnsById.get(columnId);
+            const content = columnDef?.render
+              ? columnDef.render(cellValue, rowData, row.index)
+              : cellValue as React.ReactNode;
+            const cellContent = getDisplayText(columnDef, cellValue, content);
+            const cellId = `${tableId}-cell-${rowId}-${columnId}`;
+            const cellClassName = columnDef?.cellClassName
+              ? `${CELL_BASE_CLASS} ${columnDef.cellClassName}`
+              : CELL_BASE_CLASS;
+
+            return (
+              <CellComponent
+                key={`cell_${rowId}_${columnId}_${cellIndex}`}
+                id={cellId}
+                content={cellContent}
+                className={cellClassName}
+                width={cell.column.getSize()}
+                tooltipHandlers={tooltipHandlers}
+              >
+                {content}
+              </CellComponent>
+            );
+          })}
+        </tr>
+        {expanded ? (
+          /* `!border-t-0` beats the tbody's divide-y, which would
+             otherwise draw a line between a row and its own detail —
+             separating the two things that belong together. The left
+             rule does the opposite job: it ties the panel to the row
+             above it. */
+          <tr
+            key={`row_detail_${rowId}`}
+            className="!border-t-0 bg-[rgb(var(--color-border-50)/0.4)]"
+            data-automation-id={tableId ? `${tableId}-expanded-${rowId}` : undefined}
+          >
+            <td colSpan={visibleCellCount} className="p-0">
+              <div className="border-l-2 border-[rgb(var(--color-primary-400))] px-4 py-3">
+                {expanded}
+              </div>
+            </td>
+          </tr>
+        ) : null}
+      </>
+    );
+  },
+  (prev, next) =>
+    prev.rowData === next.rowData &&
+    prev.rowId === next.rowId &&
+    prev.rowIndex === next.rowIndex &&
+    prev.tableId === next.tableId &&
+    prev.rawColumns === next.rawColumns &&
+    prev.columnsById === next.columnsById &&
+    prev.compact === next.compact &&
+    prev.hasUiState === next.hasUiState &&
+    prev.onRowClick === next.onRowClick &&
+    prev.rowClassName === next.rowClassName &&
+    prev.rowProps === next.rowProps &&
+    prev.expandedRowRender === next.expandedRowRender &&
+    prev.columnSizing === next.columnSizing &&
+    prev.columnVisibility === next.columnVisibility &&
+    prev.columnOrder === next.columnOrder &&
+    prev.tooltipHandlers === next.tooltipHandlers,
+) as <T extends object>(props: DataTableRowProps<T>) => React.JSX.Element;
 
 export interface ExtendedDataTableProps<T extends object> extends DataTableProps<T> {
   /** Unique identifier for UI reflection system */
@@ -366,6 +554,61 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
     columnVisibility,
     columnOrder,
   } = props;
+  // Check once per table whether UI reflection is active, avoiding 1,000
+  // context + effect hook trees when rendering outside UIStateProvider.
+  const uiStateContext = useContext(UIStateContext);
+  const hasUiState = uiStateContext !== undefined && typeof uiStateContext.registerComponent === 'function';
+
+  // Single table-level overflow tooltip shared across all cells: eliminates
+  // per-cell React state, refs, effects and event-handler closures.
+  const [activeTooltip, setActiveTooltip] = useState<{ anchor: HTMLDivElement; text: string } | null>(null);
+  const activeTooltipRef = useRef(activeTooltip);
+  activeTooltipRef.current = activeTooltip;
+  const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelTooltipTimer = React.useCallback(() => {
+    clearTimeout(tooltipTimerRef.current);
+  }, []);
+  const closeTooltip = React.useCallback(() => {
+    clearTimeout(tooltipTimerRef.current);
+    setActiveTooltip(null);
+  }, []);
+  const delayCloseTooltip = React.useCallback(() => {
+    clearTimeout(tooltipTimerRef.current);
+    if (activeTooltipRef.current) {
+      tooltipTimerRef.current = setTimeout(() => setActiveTooltip(null), 150);
+    }
+  }, []);
+  useEffect(() => () => clearTimeout(tooltipTimerRef.current), []);
+
+  const tooltipHandlers = useMemo<CellTooltipHandlers>(() => {
+    const show = (element: HTMLDivElement) => {
+      const text = readCellTooltipText(element);
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && element.contains(active) && isEditableElement(active)) {
+        clearTimeout(tooltipTimerRef.current);
+        setActiveTooltip(null);
+      } else if (text && element.isConnected && hasOverflow(element)) {
+        setActiveTooltip({ anchor: element, text });
+      }
+    };
+    return {
+      onPointerEnter: (event) => {
+        clearTimeout(tooltipTimerRef.current);
+        const element = event.currentTarget;
+        if (event.pointerType !== 'touch' && readCellTooltipText(element)) {
+          tooltipTimerRef.current = setTimeout(() => show(element), 700);
+        }
+      },
+      onPointerLeave: delayCloseTooltip,
+      onPointerDown: closeTooltip,
+      onFocus: (event) => {
+        clearTimeout(tooltipTimerRef.current);
+        show(event.currentTarget);
+      },
+      onBlur: closeTooltip,
+    };
+  }, [closeTooltip, delayCloseTooltip]);
+
   // Paging has two modes. Without `currentPage` the table owns the page and the size: the caller
   // passes rows and nothing else. With `currentPage` the caller owns them, as server paging needs.
   const ownsPage = controlledPage === undefined;
@@ -920,7 +1163,7 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
         <div className="overflow-x-auto supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-color:rgb(var(--color-border-300))_transparent] supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-width:thin] [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[rgb(var(--color-border-300)/0.65)] [&::-webkit-scrollbar-thumb:hover]:bg-[rgb(var(--color-border-400)/0.8)]"
           style={compact ? { maxHeight: '65vh' } : undefined}>
           <table
-            className="border-collapse text-[13px]"
+            className="border-collapse text-[13px] tabular-nums"
             style={{ minWidth: '100%', width: table.getTotalSize() }}
           >
             <thead className={cn('bg-[rgb(var(--color-table-row-alt))]', compact && 'sticky top-0 z-10')}>
@@ -1051,77 +1294,42 @@ export const DataTable = <T extends object>(props: ExtendedDataTableProps<T>): R
               {table.getPaginationRowModel().rows.map((row, rowIndex): React.JSX.Element => {
                 // Use the id property if it exists in the data, otherwise use row.id
                 const rowId = ('id' in row.original) ? (row.original as { id: string }).id : row.id;
-                const extraRowClass = typeof rowClassName === 'function' ? rowClassName(row.original as any) : '';
-                const extraRowProps = typeof rowProps === 'function' ? rowProps(row.original as any, rowIndex) : undefined;
-                const expanded = expandedRowRender
-                  ? expandedRowRender(row.original as T, rowIndex)
-                  : null;
-                const visibleCellCount = row.getVisibleCells().length;
                 return (
-                  <React.Fragment key={`row_group_${rowId}`}>
-                  <tr
-                    {...extraRowProps}
-                    onClick={(e) => handleRowClick(e, row)}
-                    className={`
-                    bg-[rgb(var(--color-card))]
-                    ${onRowClick ? 'hover:bg-[rgb(var(--color-border-50)/0.82)] cursor-pointer' : 'cursor-default'}
-                    transition-colors duration-150
-                    ${compact ? 'even:bg-[rgb(var(--color-table-row-alt)/0.55)] [&>td]:py-0.5' : ''}
-                    ${extraRowClass}
-                  `}
-                  >
-                    {row.getVisibleCells().map((cell, cellIndex): React.JSX.Element => {
-                      const columnId = cell.column.columnDef.id || cell.column.id;
-                      const cellValue = cell.getValue();
-                      
-                      // For columns with custom renders, use the raw value; for others, convert to string
-                      const columnDef = columnsById.get(columnId);
-                      const content = columnDef?.render
-                        ? columnDef.render(cellValue, row.original, row.index)
-                        : cellValue as React.ReactNode;
-                      const cellContent = getDisplayText(columnDef, cellValue, content);
-
-                      const cellId = `${id}-cell-${rowId}-${columnId}`;
-                      
-                      return (
-                        <ReflectedTableCell
-                          key={`cell_${rowId}_${columnId}_${cellIndex}`}
-                          id={cellId}
-                          content={cellContent}
-                          className={`h-8 max-w-0 overflow-hidden border-r border-[rgb(var(--color-border-200)/0.7)] px-3 py-1.5 text-[13px] leading-4 text-[rgb(var(--color-text-700))] align-middle first:pl-4 last:border-r-0 last:pr-4 ${columnDef?.cellClassName ?? ''}`}
-                          style={{ width: cell.column.getSize() }}
-                        >
-                          <div className="min-w-0">
-                            {content}
-                          </div>
-                        </ReflectedTableCell>
-                      );
-                    })}
-                  </tr>
-                  {expanded ? (
-                    /* `!border-t-0` beats the tbody's divide-y, which would
-                       otherwise draw a line between a row and its own detail —
-                       separating the two things that belong together. The left
-                       rule does the opposite job: it ties the panel to the row
-                       above it. */
-                    <tr
-                      key={`row_detail_${rowId}`}
-                      className="!border-t-0 bg-[rgb(var(--color-border-50)/0.4)]"
-                      data-automation-id={id ? `${id}-expanded-${rowId}` : undefined}
-                    >
-                      <td colSpan={visibleCellCount} className="p-0">
-                        <div className="border-l-2 border-[rgb(var(--color-primary-400))] px-4 py-3">
-                          {expanded}
-                        </div>
-                      </td>
-                    </tr>
-                  ) : null}
-                  </React.Fragment>
+                  <DataTableRow
+                    key={`row_group_${rowId}`}
+                    row={row}
+                    rowData={row.original as T}
+                    rowId={rowId}
+                    rowIndex={rowIndex}
+                    tableId={id}
+                    columnsById={columnsById}
+                    compact={compact}
+                    hasUiState={hasUiState}
+                    onRowClick={onRowClick}
+                    handleRowClick={handleRowClick}
+                    rowClassName={rowClassName}
+                    rowProps={rowProps}
+                    expandedRowRender={expandedRowRender}
+                    tooltipHandlers={tooltipHandlers}
+                    columnSizing={columnSizing}
+                    columnVisibility={columnVisibility}
+                    columnOrder={columnOrder}
+                    rawColumns={rawColumns}
+                  />
                 );
               })}
             </tbody>
           </table>
         </div>
+        {activeTooltip && (
+          <CellTooltip
+            anchor={activeTooltip.anchor}
+            text={activeTooltip.text}
+            close={closeTooltip}
+            cancelClose={cancelTooltipTimer}
+            delayClose={delayCloseTooltip}
+          />
+        )}
         {pagination && (safeData.length > 0 || pageIndex > 0 || hasMorePages) && (pageIndex > 0 || hasMorePages || totalPages > 1 || offersPageSize) && (
           <div className="border-t border-[rgb(var(--color-border-200)/0.7)]">
             <Pagination

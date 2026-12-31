@@ -82,6 +82,10 @@
       "import": "./src/components/index.ts",
       "types": "./src/components/index.ts"
     },
+    "./components/AppSessionProvider": {
+      "import": "./src/components/AppSessionProvider.tsx",
+      "types": "./src/components/AppSessionProvider.tsx"
+    },
     "./types/next-auth": {
       "import": "./src/types/next-auth.ts",
       "types": "./src/types/next-auth.ts"

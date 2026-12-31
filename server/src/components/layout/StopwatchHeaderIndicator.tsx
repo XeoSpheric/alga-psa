@@ -6,7 +6,7 @@ import { toast } from 'react-hot-toast';
 import { Pause, Play, StopCircle, Timer, Trash2 } from 'lucide-react';
 import { Button } from '@alga-psa/ui/components/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '@alga-psa/ui/components/Popover';
-import { useDrawer } from '@alga-psa/ui';
+import { useDrawer } from '@alga-psa/ui/context/DrawerContext';
 import { formatStopwatchClock, useStopwatch, useStopwatchElapsedMs } from '@alga-psa/ui/context';
 import { useFormatters, useTranslation } from '@alga-psa/ui/lib/i18n/client';
 import { createStopwatchLogLauncher } from '@alga-psa/tickets/lib/stopwatchLogLauncher';

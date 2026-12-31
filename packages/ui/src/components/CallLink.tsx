@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Headset, Phone, PhoneCall, PhoneForwarded, PhoneOutgoing } from 'lucide-react';
 import { useTranslation } from '../lib/i18n/client';
 import { formatPhoneForDisplay, formatPhoneLabel } from '@alga-psa/validation';
@@ -11,6 +11,27 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './DropdownMenu';
+import {
+  CallLinkProvider,
+  TELEPHONY_CONNECTION_CHANGED,
+  useCallLinkContext,
+  type CallIntentTarget,
+  type PlaceThreecxCall,
+  type PlaceYeastarCall,
+  type ThreecxCallLinkState,
+  type YeastarCallLinkState,
+} from './CallLinkContext';
+
+export {
+  CallLinkProvider,
+  TELEPHONY_CONNECTION_CHANGED,
+  useCallLinkContext,
+  type CallIntentTarget,
+  type PlaceThreecxCall,
+  type PlaceYeastarCall,
+  type ThreecxCallLinkState,
+  type YeastarCallLinkState,
+};
 
 /**
  * How long a call button stays disabled after a successful dial.
@@ -28,88 +49,6 @@ export const CALL_BUTTON_COOLDOWN_MS = 5_000;
  * link is only offered when the tenant actually has Teams, because a dead
  * teams.microsoft.com link is worse than no link at all.
  */
-
-export interface CallIntentTarget {
-  ticketId: string;
-}
-
-export interface ThreecxCallLinkState {
-  connected: boolean;
-  extension: string | null;
-}
-
-/** Same shape as 3CX: the provider is connected and the user has an extension. */
-export type YeastarCallLinkState = ThreecxCallLinkState;
-
-export type PlaceThreecxCall = (
-  input: { phoneNumber: string; ticketId?: string | null },
-) => void | Promise<void>;
-
-export type PlaceYeastarCall = PlaceThreecxCall;
-export const TELEPHONY_CONNECTION_CHANGED = 'telephony-connection-changed';
-
-interface CallLinkContextValue {
-  teamsCallEnabled: boolean;
-  teamsPhoneConnected: boolean;
-  zoomPhoneConnected?: boolean;
-  recordCallIntent?: (input: CallIntentTarget & { phoneNumber: string; provider?: 'zoom-phone' }) => void | Promise<void>;
-  threecx: ThreecxCallLinkState;
-  placeThreecxCall?: PlaceThreecxCall;
-  yeastar: YeastarCallLinkState;
-  placeYeastarCall?: PlaceYeastarCall;
-}
-
-const NO_THREECX: ThreecxCallLinkState = { connected: false, extension: null };
-const NO_YEASTAR: YeastarCallLinkState = { connected: false, extension: null };
-
-const CallLinkContext = createContext<CallLinkContextValue>({
-  teamsCallEnabled: false,
-  teamsPhoneConnected: false,
-  threecx: NO_THREECX,
-  yeastar: NO_YEASTAR,
-});
-
-export function CallLinkProvider({
-  teamsCallEnabled,
-  teamsPhoneConnected = false,
-  zoomPhoneConnected = false,
-  recordCallIntent,
-  threecx = NO_THREECX,
-  placeThreecxCall,
-  yeastar = NO_YEASTAR,
-  placeYeastarCall,
-  children,
-}: {
-  teamsCallEnabled: boolean;
-  teamsPhoneConnected?: boolean;
-  zoomPhoneConnected?: boolean;
-  recordCallIntent?: CallLinkContextValue['recordCallIntent'];
-  threecx?: ThreecxCallLinkState;
-  placeThreecxCall?: PlaceThreecxCall;
-  yeastar?: YeastarCallLinkState;
-  placeYeastarCall?: PlaceYeastarCall;
-  children: React.ReactNode;
-}) {
-  return (
-    <CallLinkContext.Provider
-      value={{
-        teamsCallEnabled, zoomPhoneConnected,
-        teamsPhoneConnected,
-        recordCallIntent,
-        threecx,
-        placeThreecxCall,
-        yeastar,
-        placeYeastarCall,
-      }}
-    >
-      {children}
-    </CallLinkContext.Provider>
-  );
-}
-
-export function useCallLinkContext(): CallLinkContextValue {
-  return useContext(CallLinkContext);
-}
 
 /** `tel:` target — dialers want digits and a leading '+', nothing else. */
 export function buildTelHref(phoneNumber: string | null | undefined): string | null {

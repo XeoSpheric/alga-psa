@@ -2,7 +2,6 @@
 
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import { MantineProvider } from '@mantine/core';
 import { useTheme } from 'next-themes';
 import { usePathname } from 'next/navigation';
 import { isDirectoryListRoute } from '@alga-psa/core/i18n/config';
@@ -34,12 +33,12 @@ export function ThemeBridge({ children }: ThemeBridgeProps) {
   }, [appearance, resolvedTheme]);
 
   // The next-themes script applies the root class before the first paint. Keep
-  // the same provider tree while the component libraries adopt that scheme.
+  // the same wrapper element while releasing the visibility gate on mount.
+  // MantineProvider is scoped to BlockNote editors via BlockNoteMantineTheme so
+  // non-editor routes never download Mantine's JS runtime or CSS.
   return (
-    <MantineProvider forceColorScheme={mounted ? appearance : 'light'}>
-      <div style={!mounted && !showBeforeMount ? { visibility: 'hidden' } : undefined}>
-        {children}
-      </div>
-    </MantineProvider>
+    <div style={!mounted && !showBeforeMount ? { visibility: 'hidden' } : undefined}>
+      {children}
+    </div>
   );
 }

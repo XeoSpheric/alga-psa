@@ -17,7 +17,7 @@ type TranslationOptions = {
 const replaceMock = vi.fn();
 const getCurrentUserMock = vi.fn();
 const getCurrentUserPermissionsMock = vi.fn();
-const getUserPreferenceMock = vi.fn();
+const getPreferencesMock = vi.fn();
 const getConsolidatedTicketListDataMock = vi.fn();
 const getTicketingDisplaySettingsMock = vi.fn();
 const getTeamsMock = vi.fn();
@@ -235,10 +235,10 @@ vi.mock('@/context/TierContext', () => ({
   useTier: () => ({ hasAddOn: () => false, hasFeature: () => true }),
 }));
 
-vi.mock('@alga-psa/user-composition/actions', () => ({
+vi.mock('@alga-psa/user-composition/actions/userQueryActions', () => ({
   getCurrentUser: (...args: unknown[]) => getCurrentUserMock(...args),
   getCurrentUserPermissions: (...args: unknown[]) => getCurrentUserPermissionsMock(...args),
-  getUserPreference: (...args: unknown[]) => getUserPreferenceMock(...args),
+  getCurrentUserPreferencesBatch: (...args: unknown[]) => getPreferencesMock(...args),
 }));
 
 vi.mock('@/lib/productAccess', () => ({
@@ -376,7 +376,7 @@ describe('/msp/tickets i18n integration', () => {
 
     getCurrentUserMock.mockResolvedValue({ id: 'user-1', user_id: 'user-1' });
     getCurrentUserPermissionsMock.mockResolvedValue(['ticket:update']);
-    getUserPreferenceMock.mockResolvedValue(null);
+    getPreferencesMock.mockResolvedValue(null);
     getConsolidatedTicketListDataMock.mockResolvedValue({
       options: {},
       tickets: [],

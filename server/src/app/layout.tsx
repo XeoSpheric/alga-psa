@@ -34,8 +34,7 @@ import { cookies, headers } from 'next/headers.js';
 import { generateBrandingStyles } from "@alga-psa/tenancy";
 import { resolveDeploymentCapabilities } from '@/lib/deployment/deploymentProfile';
 import { resolveRequestHost, resolveRequestOrigin } from '@/lib/deployment/requestHost';
-import '@mantine/core/styles.css';
-// Loaded last so the Inter font-token overrides win over Mantine defaults.
+// Loaded so the Inter font-token overrides apply when Mantine loads inside BlockNote editors.
 import './font-overrides.css';
 // Plain-named Inter / JetBrains Mono faces, so the document-template preview
 // resolves the same families the generated PDF embeds.
@@ -62,6 +61,7 @@ const interFamily = (inter.style?.fontFamily ?? "'Inter'").split(',')[0].trim();
 const interItalicFace = `@font-face{font-family:${interFamily};font-style:italic;font-weight:100 900;font-display:swap;src:url('/fonts/InterVariable-Italic.woff2') format('woff2')}`;
 // Self-hosted JetBrains Mono (variable) for tabular/number figures.
 const jetbrainsMono = localFont({
+  preload: false,
   src: [{ path: './fonts/JetBrainsMono.woff2', style: 'normal', weight: '100 800' }],
   variable: '--font-mono',
   display: 'swap',

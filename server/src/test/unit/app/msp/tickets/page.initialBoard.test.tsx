@@ -23,7 +23,7 @@ const BOARD_ID = 'b1111111-1111-4111-8111-111111111111';
 
 const getCurrentUserMock = vi.fn();
 const getCurrentUserPermissionsMock = vi.fn();
-const getUserPreferenceMock = vi.fn();
+const getPreferencesMock = vi.fn();
 const getCurrentTenantProductMock = vi.fn();
 const getConsolidatedTicketListDataMock = vi.fn();
 const getTicketingDisplaySettingsMock = vi.fn();
@@ -41,10 +41,10 @@ function MspTicketsPageClientMock() {
   return null;
 }
 
-vi.mock('@alga-psa/user-composition/actions', () => ({
+vi.mock('@alga-psa/user-composition/actions/userQueryActions', () => ({
   getCurrentUser: getCurrentUserMock,
   getCurrentUserPermissions: getCurrentUserPermissionsMock,
-  getUserPreference: getUserPreferenceMock,
+  getCurrentUserPreferencesBatch: getPreferencesMock,
 }));
 
 vi.mock('@/lib/productAccess', () => ({
@@ -108,9 +108,7 @@ function seedServerLoadMocks() {
   getCurrentUserMock.mockResolvedValue({ user_id: 'user-1', tenant: 'tenant-1' });
   getCurrentUserPermissionsMock.mockResolvedValue(['ticket:update']);
   getCurrentTenantProductMock.mockResolvedValue('psa');
-  getUserPreferenceMock.mockImplementation(async (_userId: string, setting: string) =>
-    setting === 'tickets_last_active_board' ? BOARD_ID : null,
-  );
+  getPreferencesMock.mockResolvedValue({ tickets_last_active_board: BOARD_ID });
   findBoardByIdMock.mockResolvedValue({ board_id: BOARD_ID, board_name: 'Support' });
   getConsolidatedTicketListDataMock.mockResolvedValue({
     tickets: [],
@@ -157,10 +155,22 @@ describe('MSP tickets page initial board resolution', () => {
     expect(getConsolidatedTicketListDataMock.mock.calls[0][0]).toMatchObject({ boardIds: [BOARD_ID] });
   });
 
+  it('returns rows before filter and board reads finish, without fetching all tag mappings', async () => {
+    let finish!: (rows: unknown[]) => void;
+    listTicketFilterLocationsMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const props = await renderProps({});
+    expect(getAllTagsMock).not.toHaveBeenCalled();
+    expect(getBoardListStatsMock).not.toHaveBeenCalled();
+    expect(props.consolidatedData).toBeDefined();
+    finish([]);
+    await expect(props.filterOptions).resolves.toEqual({ locations: [], groups: [] });
+    await expect(props.boardSummary).resolves.toEqual({ stats: {}, identities: [] });
+  });
+
   it('lets a URL that names a board win outright', async () => {
     const props = await renderProps({ boardId: 'c2222222-2222-4222-8222-222222222222' });
 
-    expect(getUserPreferenceMock).not.toHaveBeenCalledWith(expect.anything(), 'tickets_last_active_board');
+    expect(getPreferencesMock).toHaveBeenCalledWith(['tickets_list_page_size']);
     expect(findBoardByIdMock).not.toHaveBeenCalled();
     expect(initialFiltersOf(props).boardId).toBe('c2222222-2222-4222-8222-222222222222');
     expect(initialFiltersOf(props).boardIds).toBeUndefined();
@@ -206,7 +216,7 @@ describe('MSP tickets page initial board resolution', () => {
   });
 
   it('ignores an empty preference without looking up a board', async () => {
-    getUserPreferenceMock.mockResolvedValue('   ');
+    getPreferencesMock.mockResolvedValue({ tickets_last_active_board: '   ' });
 
     const props = await renderProps({});
 
@@ -348,3 +358,47 @@ describe('MSP tickets page presentation gates', () => {
     expect(props.initialTemplatePermissions).toMatchObject({ read: false, create: false, loaded: true });
   });
 });
+
+// Run separately against disposable PostgreSQL. Only the all-tags read hits
+// Postgres. Other actions use the ordinary route fixtures above.
+it.runIf(process.env.BENCHMARK_TICKET_PAGE === '1')('measures the ticket page props with 10k tag assignments', async () => {
+  const { Client } = await import('pg');
+  const db = new Client();
+  await db.connect();
+  try {
+    await db.query(`CREATE TEMP TABLE tag_mappings AS
+      SELECT gen_random_uuid() AS mapping_id, gen_random_uuid() AS tagged_id,
+        'ticket'::text AS tagged_type, i % 20 AS tag_id, 42 AS tenant
+      FROM generate_series(1, 10000) i`);
+    await db.query(`CREATE TEMP TABLE tag_definitions AS
+      SELECT i AS tag_id, 'Tag ' || i AS tag_text, null::uuid AS board_id,
+        '#ffffff' AS text_color, '#008877' AS background_color, 42 AS tenant
+      FROM generate_series(0,19) i`);
+    seedServerLoadMocks();
+    getAllTagsMock.mockImplementation(async () => (await db.query(`
+      SELECT tm.mapping_id AS tag_id, td.board_id, td.tag_text, tm.tagged_id,
+        tm.tagged_type, td.background_color, td.text_color, tm.tenant
+      FROM tag_mappings tm JOIN tag_definitions td USING (tenant, tag_id)
+      WHERE tm.tenant = 42`)).rows);
+    const tag = { tag_id: 'tag1', tagged_id: 't1', tagged_type: 'ticket', tag_text: 'Tag 1' };
+    getConsolidatedTicketListDataMock.mockResolvedValue({
+      tickets: Array.from({ length: 25 }, (_, i) => ({ ticket_id: 't' + i, title: 'Ticket ' + i })),
+      totalCount: 10000,
+      options: { tags: Array.from({length: 20}, (_, i) => ({ ...tag, tag_text: 'Tag ' + i })) },
+      metadata: { ticketTags: { t1: [tag] }, agentAvatarUrls: {}, teamAvatarUrls: {} },
+    });
+    const samples = [];
+    for (let i = 0; i < 12; i++) {
+      const start = performance.now();
+      const props = await renderProps({});
+      const serialized = JSON.stringify(props);
+      const ms = performance.now() - start;
+      expect(serialized).toContain('Ticket 24');
+      expect(serialized).toContain('"tagged_id":"t1"');
+      if (i) samples.push({ ms, bytes: Buffer.byteLength(serialized) });
+    }
+    process.stdout.write('Ticket fixture ' + JSON.stringify(samples.sort((a,b) => a.ms-b.ms)[5]) + '\n');
+  } finally {
+    await db.end();
+  }
+}, 30000);
